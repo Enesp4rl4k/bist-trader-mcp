@@ -3,67 +3,74 @@
 [![Verified on MseeP](https://mseep.ai/badge.svg)](https://mseep.ai/app/219ae973-af4d-490e-a059-e8ac4f20c7bf)
 
 [![pytest](https://github.com/Enesp4rl4k/bist-trader-mcp/actions/workflows/pytest.yml/badge.svg)](https://github.com/Enesp4rl4k/bist-trader-mcp/actions/workflows/pytest.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/Enesp4rl4k/bist-trader-mcp/blob/main/LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 
-**Open-source MCP server** for Turkish markets **and** crypto: macro & market data, **fundamental research routing** (KAP, BIST, VIOP, EVDS, crypto), **rule-based technical analysis** (Price Action, range/FVG, Elliott MTF), and **TradingView Desktop** drawing via CDP (Long/Short position tool).
+An MCP server that lets your AI assistant look up BIST, VIOP, FX and crypto data and run calculations on it, with no API key needed to start.
 
-> **Open beta (v0.4.0):** `run_market_assistant` + **fusion** layer merges live fundamentals with PA/EW gates before drawing a position.
+> **Data may be delayed, incomplete or wrong. Not investment advice** (*veriler gecikmeli olabilir; yatırım tavsiyesi değildir*). No broker connection, no orders.
 
-> **Trade assistant, not a profit bot.** No broker execution. Not investment advice.
+## Install
 
-| | |
-|---|---|
-| **One MCP in Cursor** | `bist-trader` only — TV bridge built-in (`TRADINGVIEW_MCP_PATH`) |
-| **Markets** | BIST equities · BIST indices · VIOP · Crypto (Binance symbols) |
-| **Main flow** | **`run_market_assistant`** → KAP/funding + PA/EW + `chat_report` + TradingView |
+**Once the package is published on PyPI** (not yet, so this does not work today):
 
-## Install (Claude Desktop / Claude Code)
-
-Needs Python 3.10+ and git. The package is **not on PyPI**; install from a clone. No API key or TradingView is needed to start.
-
-```powershell
-git clone https://github.com/Enesp4rl4k/bist-trader-mcp.git
-cd bist-trader-mcp
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e .
+```bash
+uvx bist-trader-mcp        # or: pipx run bist-trader-mcp
 ```
 
-macOS / Linux: use `.venv/bin/python` instead of `.\.venv\Scripts\python.exe`.
+**Today**, straight from GitHub (needs [uv](https://docs.astral.sh/uv/), git and Python 3.10+):
 
-**Claude Desktop** — add to `claude_desktop_config.json` (Windows: `%APPDATA%\Claude\`, macOS: `~/Library/Application Support/Claude/`), then restart Claude Desktop. Replace the path with your clone:
+```bash
+uvx --from git+https://github.com/Enesp4rl4k/bist-trader-mcp bist-trader-mcp
+```
+
+The server talks over stdio, so it is normally started by your MCP client, not by hand. After publication, replace `args` below with `["bist-trader-mcp"]`.
+
+**Claude Desktop** (`claude_desktop_config.json`, under `%APPDATA%\Claude\` on Windows or `~/Library/Application Support/Claude/` on macOS; restart afterwards) and **Cursor** (`~/.cursor/mcp.json` or `.cursor/mcp.json`) use the same block:
 
 ```json
 {
   "mcpServers": {
     "bist-trader": {
-      "command": "C:\\path\\to\\bist-trader-mcp\\.venv\\Scripts\\python.exe",
-      "args": ["-m", "bist_trader_mcp"]
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/Enesp4rl4k/bist-trader-mcp", "bist-trader-mcp"],
+      "env": { "BIST_MCP_TOOLSET": "core" }
     }
   }
 }
 ```
 
-**Claude Code** — run inside the clone:
+**Claude Code:**
 
-```powershell
-claude mcp add bist-trader -- "$PWD\.venv\Scripts\python.exe" -m bist_trader_mcp
+```bash
+claude mcp add bist-trader --env BIST_MCP_TOOLSET=core -- uvx --from git+https://github.com/Enesp4rl4k/bist-trader-mcp bist-trader-mcp
 ```
 
-**Three questions that work without any key:**
+**Three questions to try (no key needed):**
 
 1. "THYAO'nun son 3 aylık günlük kapanışlarını getir; kaynağı ve son veri tarihini de yaz."
 2. "XU030 VİOP vadeli fiyatlarını vadelerine göre tablo yap."
 3. "USD/TRY ECB referans kuru son 30 günde nasıl değişti?"
 
-**Optional:**
+### Tool set: `core` or `all`
 
-| For | What you need |
+| `BIST_MCP_TOOLSET` | Tools listed |
 |---|---|
-| TCMB rates, repo, FX forward | Free EVDS key from <https://evds3.tcmb.gov.tr/>, set as `"env": { "TCMB_EVDS_API_KEY": "..." }` |
-| ETH gas | Free `ETHERSCAN_API_KEY` |
-| KAP disclosures, Takasbank dashboard | `.\.venv\Scripts\python.exe -m pip install -e ".[browser]"` then `.\.venv\Scripts\python.exe -m playwright install chromium` (not re-verified recently) |
-| Chart drawing | TradingView Desktop + `tradingview-mcp` (below) |
+| unset or `all` (default) | every tool; a larger tool list uses more of the model's context |
+| `core` | 15 data tools that need no API key and no browser: BIST prices, ECB FX, crypto, VIOP prices, news headlines, MKK statistics |
+
+The config examples above use `core`; remove the `env` entry to get everything.
+
+### Without uv: install from a clone
+
+```powershell
+git clone https://github.com/Enesp4rl4k/bist-trader-mcp.git
+cd bist-trader-mcp
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install .
+```
+
+macOS / Linux: use `.venv/bin/python` instead of `.\.venv\Scripts\python.exe`. In the client config set `"command"` to the full path of that Python and `"args"` to `["-m", "bist_trader_mcp"]`.
 
 ### Not investment advice / data sources and delay
 
@@ -79,6 +86,27 @@ This is a research tool. **Nothing it returns is investment advice** (*yatırım
 | Treasury auctions | Hazine strategy PDF | only the Jan–Mar 2026 PDF is registered |
 | Crypto | Binance, CoinGecko, Deribit, alternative.me | near real time / daily |
 
+## Optional extras
+
+| For | What you need |
+|---|---|
+| TCMB rates, repo, FX forward | Free EVDS key from <https://evds3.tcmb.gov.tr/>, set as `"env": { "TCMB_EVDS_API_KEY": "..." }` |
+| ETH gas | Free `ETHERSCAN_API_KEY` |
+| Chart drawing | TradingView Desktop + `tradingview-mcp` (below) |
+
+
+## Trade assistant (optional)
+
+> **Open beta (v0.4.0):** `run_market_assistant` + **fusion** layer merges live fundamentals with PA/EW gates before drawing a position.
+
+> **Trade assistant, not a profit bot.** No broker execution. Not investment advice.
+
+| | |
+|---|---|
+| **One MCP in Cursor** | `bist-trader` only — TV bridge built-in (`TRADINGVIEW_MCP_PATH`) |
+| **Markets** | BIST equities · BIST indices · VIOP · Crypto (Binance symbols) |
+| **Main flow** | **`run_market_assistant`** → KAP/funding + PA/EW + `chat_report` + TradingView |
+
 ## Screenshots
 
 Each demo chart shows **three layers** (PA is the sizing engine; Elliott is the scenario overlay):
@@ -91,13 +119,13 @@ Each demo chart shows **three layers** (PA is the sizing engine; Elliott is the 
 
 **Crypto — BINANCE:BTCUSDT:**
 
-![Crypto scenario assistant](docs/images/linkedin-crypto-btc.png)
+![Crypto scenario assistant](https://raw.githubusercontent.com/Enesp4rl4k/bist-trader-mcp/main/docs/images/linkedin-crypto-btc.png)
 
 **BIST — ASELS:**
 
-![BIST scenario assistant](docs/images/linkedin-bist-asels.png)
+![BIST scenario assistant](https://raw.githubusercontent.com/Enesp4rl4k/bist-trader-mcp/main/docs/images/linkedin-bist-asels.png)
 
-Regenerate after `launch_tv_debug.bat`: `python scripts/capture_linkedin_screenshots.py` — see [`docs/images/README.md`](docs/images/README.md).
+Regenerate after `launch_tv_debug.bat`: `python scripts/capture_linkedin_screenshots.py` — see [`docs/images/README.md`](https://github.com/Enesp4rl4k/bist-trader-mcp/blob/main/docs/images/README.md).
 
 ## Trade assistant with TradingView (optional)
 
@@ -135,13 +163,13 @@ get_kap_disclosures(company="THYAO")            # fundamental layer (after check
 
 | Document | Description |
 |-------|----------|
-| [**Trade Assistant**](docs/TRADE_ASSISTANT.md) | `run_market_assistant`, chat, parameters |
-| [**Analysis pipeline**](docs/ANALYSIS_PIPELINE.md) | Data quality, PA/EW, fusion gates |
-| [**Performance & consistency**](docs/PERFORMANCE_AND_CONSISTENCY.md) | Speed, single account, tests |
-| [**PA checklist**](docs/PA_CHECKLIST_TR.md) | Technical checklist |
-| [All documents](docs/README.md) | Index |
+| [**Trade Assistant**](https://github.com/Enesp4rl4k/bist-trader-mcp/blob/main/docs/TRADE_ASSISTANT.md) | `run_market_assistant`, chat, parameters |
+| [**Analysis pipeline**](https://github.com/Enesp4rl4k/bist-trader-mcp/blob/main/docs/ANALYSIS_PIPELINE.md) | Data quality, PA/EW, fusion gates |
+| [**Performance & consistency**](https://github.com/Enesp4rl4k/bist-trader-mcp/blob/main/docs/PERFORMANCE_AND_CONSISTENCY.md) | Speed, single account, tests |
+| [**PA checklist**](https://github.com/Enesp4rl4k/bist-trader-mcp/blob/main/docs/PA_CHECKLIST_TR.md) | Technical checklist |
+| [All documents](https://github.com/Enesp4rl4k/bist-trader-mcp/blob/main/docs/README.md) | Index |
 
-**LinkedIn (EN):** [`docs/LINKEDIN_POST.md`](docs/LINKEDIN_POST.md) · **Plan:** [`docs/MASTER_PLAN_TRADE_ASSISTANT.md`](docs/MASTER_PLAN_TRADE_ASSISTANT.md)
+**LinkedIn (EN):** [`docs/LINKEDIN_POST.md`](https://github.com/Enesp4rl4k/bist-trader-mcp/blob/main/docs/LINKEDIN_POST.md) · **Plan:** [`docs/MASTER_PLAN_TRADE_ASSISTANT.md`](https://github.com/Enesp4rl4k/bist-trader-mcp/blob/main/docs/MASTER_PLAN_TRADE_ASSISTANT.md)
 
 ### Trade Assistant tools (v0.4)
 
@@ -321,7 +349,7 @@ If browser extras are not installed, the tools will return a **structured WIP pa
 
 ## Composition — single MCP (recommended)
 
-`tradingview-mcp` runs in the background as a **Node CLI**, not as a separate MCP. Only `bist-trader` is required in Cursor — see [Quick start](#trade-assistant-with-tradingview-optional) and [`docs/COMPOSITION_SETUP.md`](docs/COMPOSITION_SETUP.md).
+`tradingview-mcp` runs in the background as a **Node CLI**, not as a separate MCP. Only `bist-trader` is required in Cursor — see [Quick start](#trade-assistant-with-tradingview-optional) and [`docs/COMPOSITION_SETUP.md`](https://github.com/Enesp4rl4k/bist-trader-mcp/blob/main/docs/COMPOSITION_SETUP.md).
 
 Example natural language workflow for Claude:
 
@@ -381,7 +409,7 @@ python -m bist_trader_mcp              # stdio MCP server (for testing)
 
 For EVDS key (free registration): https://evds3.tcmb.gov.tr/
 
-Detailed quickstart + Claude Desktop config: [`docs/quickstart.md`](docs/quickstart.md).
+Detailed quickstart + Claude Desktop config: [`docs/quickstart.md`](https://github.com/Enesp4rl4k/bist-trader-mcp/blob/main/docs/quickstart.md).
 
 ## Roadmap
 
