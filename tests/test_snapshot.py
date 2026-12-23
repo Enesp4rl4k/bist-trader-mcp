@@ -27,7 +27,7 @@ def test_to_yahoo_index():
 
 def test_to_yahoo_alias():
     assert _to_yahoo("USDTRY") == "USDTRY=X"
-    assert _to_yahoo("XU100") == "^XU100"
+    assert _to_yahoo("XU100") == "XU100.IS"
 
 
 def test_to_yahoo_fx():

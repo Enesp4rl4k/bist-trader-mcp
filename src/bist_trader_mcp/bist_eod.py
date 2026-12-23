@@ -8,7 +8,7 @@ Design notes:
 - We do NOT ship real-time tick data. Intraday licensing is not free in TR;
   trader workflows that need real-time still belong to Matriks/Foreks.
 - Yahoo Finance returns BIST tickers with a ".IS" suffix (e.g. "THYAO.IS").
-- Index symbols use a "^" prefix on Yahoo (^XU100, ^XU030).
+- Index symbols use the same ".IS" suffix on Yahoo (XU100.IS, XU030.IS).
 - A single call returns OHLCV for one symbol over a date window.
 """
 

@@ -1380,7 +1380,7 @@ async def get_dibs_auctions(
             return wip_payload("hazine", str(e))
         return {"error": "hazine_error", "detail": str(e)}
 
-    return {
+    result = {
         "source": (
             "Hazine ve Maliye Bakanlığı — quarterly İç Borçlanma "
             "Stratejisi PDF (auction calendar)"
@@ -1413,6 +1413,14 @@ async def get_dibs_auctions(
             "releases that v0.3 will ingest."
         ),
     }
+    if not auctions and pdf_url is None:
+        # Only one quarterly PDF is registered; outside it we simply have no data.
+        result["count"] = None
+        result["warning"] = (
+            "Veri yok: kayıtlı Hazine strateji PDF'i Ocak-Mart 2026 dönemine ait. Boş liste "
+            "ihale olmadığı anlamına gelmez; güncel PDF adresini pdf_url ile verebilirsiniz."
+        )
+    return result
 
 
 # -----------------------------------------------------------------------------
@@ -2934,8 +2942,8 @@ async def get_eth_gas_oracle() -> dict[str, Any]:
     """Etherscan gas oracle — safe/propose/fast gas in Gwei + base fee.
 
     High fast gas (>50 Gwei) often coincides with NFT/airdrop activity or
-    risk-on flow; sub-15 Gwei signals quiet markets. Optional
-    ETHERSCAN_API_KEY env raises rate limit but no key works at 1 req/5s.
+    risk-on flow; sub-15 Gwei signals quiet markets. Requires the
+    ETHERSCAN_API_KEY env var (free key).
     """
     try:
         snap = await fetch_eth_gas_oracle()

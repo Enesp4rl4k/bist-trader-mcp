@@ -53,9 +53,9 @@ class PriceSnapshot:
 # Market summary symbols — covers the core TR market pulse
 MARKET_SUMMARY_SYMBOLS = {
     # BIST indices
-    "XU100": "^XU100",       # BIST 100
-    "XU030": "^XU030",       # BIST 30
-    "XBANK": "^XBANK",      # BIST Banka
+    "XU100": "XU100.IS",       # BIST 100
+    "XU030": "XU030.IS",       # BIST 30
+    "XBANK": "XBANK.IS",      # BIST Banka
     # FX
     "USDTRY": "USDTRY=X",   # Dolar/TL
     "EURTRY": "EURTRY=X",   # Euro/TL

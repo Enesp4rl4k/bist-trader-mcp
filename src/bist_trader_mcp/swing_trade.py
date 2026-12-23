@@ -228,7 +228,7 @@ def _summary_tr(
     entry: float, stop: float, target: float, horizon: dict[str, int],
     grade: str, flags: list[str],
 ) -> str:
-    yon = "AL" if direction == "long" else "SAT"
+    yon = "long senaryosu" if direction == "long" else "short senaryosu"
     line = (
         f"{symbol or 'Swing'}: {yon} ({setup}, {regime}) | giriş {_r(entry)} "
         f"stop {_r(stop)} hedef {_r(target)} | tahmini tutuş {horizon['expected_days']} gün "

@@ -5,23 +5,23 @@ computes relative-strength scores, momentum ranks, and correlations vs.
 XU100 / XU030 — the canonical inputs for a sector rotation strategy.
 
 Sectors covered (Yahoo symbols):
-    XBANK   ^XBANK     Banks
-    XUMAL   ^XUMAL     Financials (broad)
-    XUSIN   ^XUSIN     Industrials
-    XGIDA   ^XGIDA     Food & Beverage
-    XKAGT   ^XKAGT     Paper & Pulp
-    XKMYA   ^XKMYA     Chemistry/Petroleum/Plastics
-    XELKT   ^XELKT     Electricity
-    XHOLD   ^XHOLD     Holding & Investment
-    XINSA   ^XINSA     Construction
-    XTRZM   ^XTRZM     Tourism
-    XMANA   ^XMANA     Retail
-    XULAS   ^XULAS     Transportation
-    XILTM   ^XILTM     Communications
-    XBLSM   ^XBLSM     IT
-    XTEKS   ^XTEKS     Textile, Leather
-    XGMYO   ^XGMYO     REIT
-    XSPOR   ^XSPOR     Sports
+    XBANK   XBANK.IS     Banks
+    XUMAL   XUMAL.IS     Financials (broad)
+    XUSIN   XUSIN.IS     Industrials
+    XGIDA   XGIDA.IS     Food & Beverage
+    XKAGT   XKAGT.IS     Paper & Pulp
+    XKMYA   XKMYA.IS     Chemistry/Petroleum/Plastics
+    XELKT   XELKT.IS     Electricity
+    XHOLD   XHOLD.IS     Holding & Investment
+    XINSA   XINSA.IS     Construction
+    XTRZM   XTRZM.IS     Tourism
+    XMANA   XMANA.IS     Retail
+    XULAS   XULAS.IS     Transportation
+    XILTM   XILTM.IS     Communications
+    XBLSM   XBLSM.IS     IT
+    XTEKS   XTEKS.IS     Textile, Leather
+    XGMYO   XGMYO.IS     REIT
+    XSPOR   XSPOR.IS     Sports
 """
 
 from __future__ import annotations
@@ -32,31 +32,31 @@ from typing import Any
 from .bist_eod import fetch_eod_ohlcv
 
 BIST_SECTORS: dict[str, str] = {
-    "XBANK":  "^XBANK",
-    "XUMAL":  "^XUMAL",
-    "XUSIN":  "^XUSIN",
-    "XGIDA":  "^XGIDA",
-    "XKAGT":  "^XKAGT",
-    "XKMYA":  "^XKMYA",
-    "XELKT":  "^XELKT",
-    "XHOLD":  "^XHOLD",
-    "XINSA":  "^XINSA",
-    "XTRZM":  "^XTRZM",
-    "XMANA":  "^XMANA",
-    "XULAS":  "^XULAS",
-    "XILTM":  "^XILTM",
-    "XBLSM":  "^XBLSM",
-    "XTEKS":  "^XTEKS",
-    "XGMYO":  "^XGMYO",
-    "XSPOR":  "^XSPOR",
+    "XBANK":  "XBANK.IS",
+    "XUMAL":  "XUMAL.IS",
+    "XUSIN":  "XUSIN.IS",
+    "XGIDA":  "XGIDA.IS",
+    "XKAGT":  "XKAGT.IS",
+    "XKMYA":  "XKMYA.IS",
+    "XELKT":  "XELKT.IS",
+    "XHOLD":  "XHOLD.IS",
+    "XINSA":  "XINSA.IS",
+    "XTRZM":  "XTRZM.IS",
+    "XMANA":  "XMANA.IS",
+    "XULAS":  "XULAS.IS",
+    "XILTM":  "XILTM.IS",
+    "XBLSM":  "XBLSM.IS",
+    "XTEKS":  "XTEKS.IS",
+    "XGMYO":  "XGMYO.IS",
+    "XSPOR":  "XSPOR.IS",
 }
 
-BENCHMARK_DEFAULT = "XU100"  # XU100 → ^XU100
+BENCHMARK_DEFAULT = "XU100"  # XU100 → XU100.IS
 
 
 def _ticker_for_alias(alias: str) -> str | None:
     if alias == BENCHMARK_DEFAULT:
-        return "^XU100"
+        return "XU100.IS"
     return BIST_SECTORS.get(alias)
 
 

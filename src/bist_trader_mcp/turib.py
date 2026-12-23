@@ -77,7 +77,7 @@ def _parse_endeks_cards(html: str) -> list[dict[str, Any]]:
 async def fetch_turib_endeks_overview(*, use_cache: bool = True) -> dict[str, Any]:
     """Public TÜRİB index overview (delayed / informational)."""
     if use_cache:
-        hit = cache_get(CACHE_KEY)
+        hit = cache_get(CACHE_KEY, CACHE_TTL)
         if hit:
             return hit
 

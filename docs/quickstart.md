@@ -29,13 +29,8 @@ $env:PYTHONIOENCODING = "utf-8"
 python scripts\smoke_test.py
 ```
 
-Expected output:
-```
-2 live  /  5 WIP-or-skipped  /  0 unexpected-fail
-  [OK ] yahoo_bist_eod
-  [WIP] kap / viop / takasbank / hazine / mkk
-  [OK ] evds
-```
+The script needs network access and prints one `[OK ]` or `[WIP]` line per source.
+Sources that need the browser extra report `[WIP]` without it.
 
 ## 4. Run tests
 
@@ -43,7 +38,7 @@ Expected output:
 pytest -q
 ```
 
-270+ offline tests (bond/options math, PA, fusion, market assistant mocks). CI runs on push via GitHub Actions.
+Offline tests (bond/options math, PA, fusion, market assistant mocks). CI runs on push via GitHub Actions.
 
 ## 5. Claude Desktop wiring
 
