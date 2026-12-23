@@ -528,7 +528,7 @@ _register(
     "get_bist_eod_ohlcv",
     description=(
         "Daily OHLCV bars for a BIST symbol via Yahoo Finance. EOD only — "
-        "not for real-time. Indices use ^XU100 / ^XU030 form. "
+        "not for real-time. Indices: XU100 / XU030. "
         "Set `format='compact'` to return a CSV-style string instead of "
         "JSON array (saves ~70% LLM tokens for large date ranges)."
     ),
@@ -3103,7 +3103,7 @@ PROMPTS_REGISTRY: dict[str, dict[str, Any]] = {
     },
     "viop-opportunity-scan": {
         "description": (
-            "Tek bir VIOP underlying için fırsat taraması: term structure, "
+            "Tek bir VIOP underlying için tarama: term structure, "
             "IV surface, ve calendar/butterfly spread adayları. Pine "
             "tr_iv_surface ile sonucu chart'a basabilir."
         ),
@@ -3125,7 +3125,7 @@ PROMPTS_REGISTRY: dict[str, dict[str, Any]] = {
             ),
         ],
         "render": lambda args: (
-            f"VIOP {args['underlying']} için fırsat taraması yap:\n"
+            f"VIOP {args['underlying']} için tarama yap:\n"
             f"1. get_viop_term_structure(underlying='{args['underlying']}')"
             " — vade eğrisi.\n"
             f"2. get_viop_iv_surface(underlying='{args['underlying']}',"
@@ -3135,7 +3135,7 @@ PROMPTS_REGISTRY: dict[str, dict[str, Any]] = {
             " strategy='calendar', min_edge_vol_pts=3.0).\n"
             "4. find_viop_spread_opportunities(surface=<above>,"
             " strategy='butterfly', min_edge_vol_pts=3.0).\n"
-            "5. En iyi 3-5 adayı tablo olarak Türkçe sun, likidite uyarısı ekle.\n"
+            "5. Eşiği geçen 3-5 adayı tablo olarak Türkçe sun, likidite uyarısı ekle.\n"
             "6. İsteğe bağlı: render_pine_recipe('tr_iv_surface') ile overlay."
         ),
     },
@@ -3169,7 +3169,7 @@ PROMPTS_REGISTRY: dict[str, dict[str, Any]] = {
     "crypto-derivatives-scan": {
         "description": (
             "BTC veya ETH için tam kripto türev tarama: spot, funding "
-            "rate, OI, F&G index, Deribit IV surface, spread fırsatları."
+            "rate, OI, F&G index, Deribit IV surface, spread adayları."
         ),
         "arguments": [
             PromptArgument(
@@ -3194,7 +3194,7 @@ PROMPTS_REGISTRY: dict[str, dict[str, Any]] = {
             " strategy='calendar', min_edge_vol_pts=2.0) — bu BTC/ETH için"
             " de çalışır (aynı şema).\n"
             "7. Tüm sinyalleri (funding stress, OI build, F&G,"
-            " skew, term structure) Türkçe özetle ve net bias ver."
+            " skew, term structure) Türkçe özetle; yön tavsiyesi verme."
         ),
     },
     "global-macro-report": {
@@ -3218,7 +3218,7 @@ PROMPTS_REGISTRY: dict[str, dict[str, Any]] = {
     "option-strategy-explorer": {
         "description": (
             "Bir underlying için 4 standart strateji adayını paralel "
-            "simüle eder ve en iyi risk/reward'ı önerir."
+            "simüle eder ve risk/getiri ölçülerini karşılaştırır."
         ),
         "arguments": [
             PromptArgument(name="underlying", description="VIOP underlying", required=True),
@@ -3243,7 +3243,7 @@ PROMPTS_REGISTRY: dict[str, dict[str, Any]] = {
             "6. Her birinin max profit, max loss, breakevens, ve net "
             "debit/credit'ini tabloda göster.\n"
             "7. IV/RV oranı > 1.2 ise short-vol biaslı; < 0.8 ise long-vol "
-            "biaslı seç. Türkçe öneri ver."
+            "biaslı olarak not et. Türkçe karşılaştır; tavsiye verme."
         ),
     },
     "news-pulse": {

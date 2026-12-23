@@ -2,7 +2,7 @@
 
 [![Verified on MseeP](https://mseep.ai/badge.svg)](https://mseep.ai/app/219ae973-af4d-490e-a059-e8ac4f20c7bf)
 
-[![pytest](https://img.shields.io/badge/pytest-304%20passed-success)](https://github.com/Enesp4rl4k/bist-trader-mcp)
+[![pytest](https://github.com/Enesp4rl4k/bist-trader-mcp/actions/workflows/pytest.yml/badge.svg)](https://github.com/Enesp4rl4k/bist-trader-mcp/actions/workflows/pytest.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 
@@ -17,6 +17,67 @@
 | **One MCP in Cursor** | `bist-trader` only — TV bridge built-in (`TRADINGVIEW_MCP_PATH`) |
 | **Markets** | BIST equities · BIST indices · VIOP · Crypto (Binance symbols) |
 | **Main flow** | **`run_market_assistant`** → KAP/funding + PA/EW + `chat_report` + TradingView |
+
+## Install (Claude Desktop / Claude Code)
+
+Needs Python 3.10+ and git. The package is **not on PyPI**; install from a clone. No API key or TradingView is needed to start.
+
+```powershell
+git clone https://github.com/Enesp4rl4k/bist-trader-mcp.git
+cd bist-trader-mcp
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
+```
+
+macOS / Linux: use `.venv/bin/python` instead of `.\.venv\Scripts\python.exe`.
+
+**Claude Desktop** — add to `claude_desktop_config.json` (Windows: `%APPDATA%\Claude\`, macOS: `~/Library/Application Support/Claude/`), then restart Claude Desktop. Replace the path with your clone:
+
+```json
+{
+  "mcpServers": {
+    "bist-trader": {
+      "command": "C:\\path\\to\\bist-trader-mcp\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "bist_trader_mcp"]
+    }
+  }
+}
+```
+
+**Claude Code** — run inside the clone:
+
+```powershell
+claude mcp add bist-trader -- "$PWD\.venv\Scripts\python.exe" -m bist_trader_mcp
+```
+
+**Three questions that work without any key:**
+
+1. "THYAO'nun son 3 aylık günlük kapanışlarını getir; kaynağı ve son veri tarihini de yaz."
+2. "XU030 VİOP vadeli fiyatlarını vadelerine göre tablo yap."
+3. "USD/TRY ECB referans kuru son 30 günde nasıl değişti?"
+
+**Optional:**
+
+| For | What you need |
+|---|---|
+| TCMB rates, repo, FX forward | Free EVDS key from <https://evds3.tcmb.gov.tr/>, set as `"env": { "TCMB_EVDS_API_KEY": "..." }` |
+| ETH gas | Free `ETHERSCAN_API_KEY` |
+| KAP disclosures, Takasbank dashboard | `.\.venv\Scripts\python.exe -m pip install -e ".[browser]"` then `.\.venv\Scripts\python.exe -m playwright install chromium` (not re-verified recently) |
+| Chart drawing | TradingView Desktop + `tradingview-mcp` (below) |
+
+### Not investment advice / data sources and delay
+
+This is a research tool. **Nothing it returns is investment advice** (*yatırım tavsiyesi değildir*). Outputs can be wrong, late or missing; check the original source before acting.
+
+| Data | Source | Freshness |
+|---|---|---|
+| BIST prices | Yahoo Finance (not the official exchange feed) | intraday ~15 min delayed; EOD daily |
+| VIOP prices | İş Yatırım public page | page snapshot, not a live feed; cached up to 1 h |
+| Rates / CPI | TCMB EVDS | as published by TCMB |
+| FX | ECB reference rates via Frankfurter | once per business day |
+| MKK statistics | MKK monthly bulletin | monthly |
+| Treasury auctions | Hazine strategy PDF | only the Jan–Mar 2026 PDF is registered |
+| Crypto | Binance, CoinGecko, Deribit, alternative.me | near real time / daily |
 
 ## Screenshots
 
@@ -38,7 +99,7 @@ Each demo chart shows **three layers** (PA is the sizing engine; Elliott is the 
 
 Regenerate after `launch_tv_debug.bat`: `python scripts/capture_linkedin_screenshots.py` — see [`docs/images/README.md`](docs/images/README.md).
 
-## Quick start (trade assistant)
+## Trade assistant with TradingView (optional)
 
 ```powershell
 # 1) TradingView Desktop — CDP port 9222
@@ -123,20 +184,20 @@ MCP server for Turkish financial markets and global assets. Combines public data
 - [WIP] — upstream endpoint behind WAF/captcha/HTML, will connect via browser-automation in v0.3.
 
 ### Rates / Treasury / CBRT
-- [KEY] `get_yield_curve` — Government bond benchmark curve (1M-10Y), CBRT EVDS
+- [WIP] `get_yield_curve` — Government bond benchmark curve; TCMB retired the old series, returns no data
 - [KEY] `get_tcmb_policy_rates` — 1w repo + corridor time series
 - [LIVE] `get_dibs_auctions` — Treasury auction calendar (quarterly PDF → pdfplumber → 22+ scheduled auctions)
 - [LIVE] `calculate_bond_metrics` — YTM, modified duration, convexity
 - [KEY] `list_catalog` — utilized EVDS series
 
 ### Disclosure / equity
-- [LIVE] `get_kap_disclosures` — KAP notification list (Playwright-backed, heuristic material filter)
+- [WIP] `get_kap_disclosures` — KAP notification list; needs the browser extra (heuristic material filter)
 - [LIVE] `get_bist_eod_ohlcv` — BIST equity/index daily OHLCV (Yahoo Finance v8 chart API)
 - [LIVE] `get_mkk_market_stats` — MKK marketwide monthly time series (PDF + pdfplumber)
 - [WIP] `get_foreign_ownership` — MKK **per-ticker** foreign ownership ratio (gated portal, v0.3)
 
 ### Derivatives — VIOP & Takasbank
-- [LIVE] `get_viop_dashboard` — **marketwide margin call + volume + OI** snapshot from Takasbank (Playwright + stealth)
+- [WIP] `get_viop_dashboard` (needs the browser extra) — **marketwide margin call + volume + OI** snapshot from Takasbank (Playwright + stealth)
 - [LIVE] `get_viop_settlement` — **live per-contract snapshot** (last price, % change, volume TL, OI) for all 480+ VIOP futures + options.
 - [LIVE] `get_viop_term_structure` — futures term structure (contango / backwardation)
 - [WIP] `get_viop_margin_parameters` — per-contract SPAN parameters (v0.4)
@@ -197,7 +258,7 @@ MCP server for Turkish financial markets and global assets. Combines public data
 - [LIVE] `get_bist_sector_rotation` — total return, recent return, relative strength vs XU100 for 17 sector indices.
 
 ### On-chain (v0.7 new)
-- [LIVE] `get_eth_gas_oracle` — Etherscan: safe/propose/fast gas (Gwei) + suggested base fee
+- [KEY] `get_eth_gas_oracle` — Etherscan (`ETHERSCAN_API_KEY`): safe/propose/fast gas (Gwei) + suggested base fee
 - [LIVE] `get_btc_network_stats` — blockchain.info: hashrate, difficulty, supply, mempool
 
 ### Yield curve fitting (v0.7 new)
@@ -234,7 +295,7 @@ MCP server for Turkish financial markets and global assets. Combines public data
 
 ### Test status
 ```
-pytest:        304 PASSED (offline — PA, EW, fusion, assistant, bond/options math)
+pytest:        all offline (PA, EW, fusion, assistant, bond/options math)
 CI:            .github/workflows/pytest.yml (Python 3.10, 3.12)
 live smoke:    python scripts/smoke_test.py  (requires network)
                  - yahoo_bist_eod:        BIST EOD bars
@@ -252,7 +313,7 @@ Live smoke: `python scripts/smoke_test.py` (use `PYTHONIOENCODING=utf-8` for std
 Some TR sites serve data only to browser sessions behind WAF. The Playwright-based `_browser.py` helper handles this. Installation:
 
 ```powershell
-pip install "bist-trader-mcp[browser]"
+pip install -e ".[browser]"
 python -m playwright install chromium
 ```
 
@@ -260,7 +321,7 @@ If browser extras are not installed, the tools will return a **structured WIP pa
 
 ## Composition — single MCP (recommended)
 
-`tradingview-mcp` runs in the background as a **Node CLI**, not as a separate MCP. Only `bist-trader` is required in Cursor — see [Quick start](#quick-start-trade-assistant) and [`docs/COMPOSITION_SETUP.md`](docs/COMPOSITION_SETUP.md).
+`tradingview-mcp` runs in the background as a **Node CLI**, not as a separate MCP. Only `bist-trader` is required in Cursor — see [Quick start](#trade-assistant-with-tradingview-optional) and [`docs/COMPOSITION_SETUP.md`](docs/COMPOSITION_SETUP.md).
 
 Example natural language workflow for Claude:
 
@@ -296,12 +357,12 @@ A single natural language command, ~30 seconds, replacing hours of manual resear
 | Source | Usage | Auth | Free? |
 |---|---|---|---|
 | CBRT EVDS | Rates, corridor, CPI, FX | API key required (free signup @ evds3.tcmb.gov.tr) | [LIVE] |
-| KAP | Company disclosures | None | [LIVE] |
+| KAP | Company disclosures | None (browser extra) | [WIP] |
 | Borsa Istanbul VIOP | Derivatives settle + OI | None | [LIVE] |
-| Takasbank risk parameters | VIOP margin (initial/maintenance) | None | [LIVE] |
+| Takasbank risk parameters | VIOP margin (initial/maintenance) | None | [WIP] |
 | Ministry of Treasury and Finance | Government bond auction calendar + results | None | [LIVE] |
 | Yahoo Finance | BIST EOD OHLCV | None | [LIVE] |
-| MKK | Foreign ownership ratio | None | [LIVE] |
+| MKK | Monthly market statistics (per-ticker foreign ownership is [WIP]) | None | [LIVE] |
 
 Intraday tick / L2 depth **is out of scope for this project** — traders needing that should continue using their Matriks/Foreks subscriptions.
 
@@ -313,7 +374,7 @@ cd bist-trader-mcp
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
-pytest -q                              # 304 tests
+pytest -q
 $env:TCMB_EVDS_API_KEY = "your-key"   # For EVDS-dependent tools
 python -m bist_trader_mcp              # stdio MCP server (for testing)
 ```

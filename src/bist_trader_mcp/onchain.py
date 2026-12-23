@@ -1,13 +1,11 @@
-"""On-chain data — Etherscan gas oracle + ETH supply (no key required).
+"""On-chain data — Etherscan gas oracle (needs ETHERSCAN_API_KEY).
 
 Etherscan exposes a `gasoracle` endpoint that returns current safe/propose/
 fast gas prices in Gwei plus the suggested base fee — a high gas estimate
 is a real-time congestion signal that often coincides with NFT mints,
 airdrops, or risk-on flow.
 
-A free API key dramatically raises the rate limit (5 calls/sec) but the
-no-key endpoint works at 1 call/5sec which is plenty for occasional MCP
-calls — we cache 30s anyway.
+Etherscan's V2 API requires a free API key; responses are cached 30s.
 
 For BTC we use blockchain.info's public `/q/` endpoints for hashrate,
 difficulty, mempool size — same anonymous-friendly pattern.
@@ -22,7 +20,7 @@ from typing import Any
 from ._cache import cache_get, cache_set
 from .http_utils import SourceError, fetch_json, fetch_text
 
-ETHERSCAN_API = "https://api.etherscan.io/api"
+ETHERSCAN_API = "https://api.etherscan.io/v2/api"
 BLOCKCHAIN_INFO = "https://blockchain.info/q"
 DEFAULT_TTL = 30
 
@@ -40,8 +38,7 @@ class GasOracleSnapshot:
 async def fetch_eth_gas_oracle(use_cache: bool = True) -> GasOracleSnapshot:
     """Etherscan gas oracle — current safe / propose / fast gas in Gwei.
 
-    The `apikey` is optional but raises rate-limit. Honors TCMB_EVDS pattern
-    of ETHERSCAN_API_KEY env var.
+    The key is read from the ETHERSCAN_API_KEY env var.
     """
     key = "onchain.etherscan.gas"
     if use_cache:
@@ -49,10 +46,16 @@ async def fetch_eth_gas_oracle(use_cache: bool = True) -> GasOracleSnapshot:
         if isinstance(cached, dict) and "safe_gwei" in cached:
             return GasOracleSnapshot(**cached)
 
-    params: dict[str, Any] = {"module": "gastracker", "action": "gasoracle"}
     api_key = os.environ.get("ETHERSCAN_API_KEY")
-    if api_key:
-        params["apikey"] = api_key
+    if not api_key:
+        raise SourceError(
+            "etherscan",
+            "Etherscan anahtarı gerekli (ETHERSCAN_API_KEY tanımlı değil). "
+            "Ücretsiz anahtar: https://etherscan.io/apis",
+        )
+    params: dict[str, Any] = {
+        "chainid": "1", "module": "gastracker", "action": "gasoracle", "apikey": api_key,
+    }
     try:
         data = await fetch_json(ETHERSCAN_API, source="etherscan", params=params)
     except SourceError:

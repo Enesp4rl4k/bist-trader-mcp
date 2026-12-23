@@ -72,8 +72,9 @@ class EVDSClient:
         self.api_key = api_key or os.environ.get("TCMB_EVDS_API_KEY")
         if not self.api_key:
             raise EVDSError(
-                "TCMB EVDS API key not set. Pass api_key= or set TCMB_EVDS_API_KEY env var. "
-                "Get one free at https://evds2.tcmb.gov.tr/"
+                "EVDS anahtarı gerekli (TCMB_EVDS_API_KEY tanımlı değil). Ücretsiz: "
+                "https://evds3.tcmb.gov.tr/ adresine üye olup profilinizden API anahtarını "
+                "alın ve MCP yapılandırmanızdaki \"env\" bölümüne ekleyin."
             )
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout

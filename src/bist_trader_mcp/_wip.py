@@ -49,13 +49,20 @@ def wip_payload(source: str, note: str = "") -> dict[str, Any]:
     is still in discovery. Same general shape as a successful response so
     downstream callers don't have to special-case empty results.
     """
+    detail = (
+        "Upstream public endpoint requires session/captcha/browser "
+        "context that this MCP doesn't yet provide. Targeted for v0.3."
+    )
+    if "Playwright not installed" in note:
+        detail = (
+            "Veri yok: bu araç isteğe bağlı tarayıcı eklentisini gerektiriyor. Depo "
+            "klasöründe: pip install -e \".[browser]\" ve ardından "
+            "python -m playwright install chromium"
+        )
     return {
         "error": "endpoint_discovery_pending",
         "source": source,
-        "detail": (
-            "Upstream public endpoint requires session/captcha/browser "
-            "context that this MCP doesn't yet provide. Targeted for v0.3."
-        ),
+        "detail": detail,
         "note": note,
         "tracking": WIP_DOCS_URL,
         "data": [],

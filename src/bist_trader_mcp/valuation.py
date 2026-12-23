@@ -229,12 +229,17 @@ def _valuation_summary_tr(
     if not dcf.get("available"):
         return f"DCF hesaplanamadı: {dcf.get('reason')}"
     fv = dcf.get("fair_value_per_share")
-    tr = {"undervalued": "ucuz", "overvalued": "pahalı", "fair": "makul", "na": "—"}[verdict]
-    parts = [f"DCF gerçeğe uygun değer {fv}"]
+    tr = {
+        "undervalued": "fiyat model değerinin altında",
+        "overvalued": "fiyat model değerinin üstünde",
+        "fair": "fiyat model değerine yakın",
+        "na": "—",
+    }[verdict]
+    parts = [f"DCF model değeri {fv}"]
     if price:
         parts.append(f"fiyat {price}")
     if mos is not None:
-        parts.append(f"güvenlik marjı %{mos * 100:.0f} ({tr})")
+        parts.append(f"model farkı %{mos * 100:.0f} ({tr})")
     if rev and rev.get("implied_growth") is not None:
         parts.append(
             f"piyasanın fiyatladığı büyüme %{rev['implied_growth'] * 100:.0f} "

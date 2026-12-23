@@ -80,6 +80,14 @@ GLOBAL_PULSE_ALIASES = {
 }
 
 
+async def _fetch_all(symbols: list[str]) -> list[PriceSnapshot]:
+    """fetch_snapshot caps at 10 tickers per call, so request in batches."""
+    batches = await asyncio.gather(
+        *(fetch_snapshot(symbols[i:i + 10]) for i in range(0, len(symbols), 10))
+    )
+    return [snap for batch in batches for snap in batch]
+
+
 async def fetch_global_pulse(
     categories: list[str] | None = None,
 ) -> dict[str, dict[str, PriceSnapshot]]:
@@ -98,7 +106,7 @@ async def fetch_global_pulse(
     def add(category: str, aliases: dict[str, str]):
         symbols = list(aliases.values())
         aliases_list = list(aliases.keys())
-        tasks.append(fetch_snapshot(symbols))
+        tasks.append(_fetch_all(symbols))
         cat_for.append((category, aliases_list, symbols))
 
     if "indices" in cats:
