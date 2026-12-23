@@ -1,5 +1,7 @@
 # BIST Trader MCP
 
+<!-- mcp-name: io.github.Enesp4rl4k/bist-trader-mcp -->
+
 [![Verified on MseeP](https://mseep.ai/badge.svg)](https://mseep.ai/app/219ae973-af4d-490e-a059-e8ac4f20c7bf)
 
 [![pytest](https://github.com/Enesp4rl4k/bist-trader-mcp/actions/workflows/pytest.yml/badge.svg)](https://github.com/Enesp4rl4k/bist-trader-mcp/actions/workflows/pytest.yml)
