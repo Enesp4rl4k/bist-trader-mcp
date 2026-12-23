@@ -78,6 +78,17 @@ bist-trader-mcp = "bist_trader_mcp.__main__:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/bist_trader_mcp"]
 
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+    "/scripts/stdio_smoke.py",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE",
+    "/pyproject.toml",
+]
+
 [tool.ruff]
 line-length = 100
 target-version = "py310"

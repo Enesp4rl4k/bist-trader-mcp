@@ -10,12 +10,15 @@ adding new tools trivial (just define a function and decorate it).
 from __future__ import annotations
 
 import json
+import os
+import sys
 from typing import Any
 
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import TextContent
 
+from . import __version__
 from .http_utils import close_shared_client
 from .tools import (
     aggregate_portfolio_greeks,
@@ -119,7 +122,7 @@ from .tools import (
     value_equity_dcf,
 )
 
-server: Server = Server("bist-trader-mcp")
+server: Server = Server("bist-trader-mcp", version=__version__)
 
 
 # ---------------------------------------------------------------------------
@@ -2929,6 +2932,43 @@ _register(
 
 from mcp.types import Tool  # noqa: E402
 
+# Smaller opt-in tool list (BIST_MCP_TOOLSET=core): needs no API key and no
+# browser extra. The default stays "all".
+CORE_TOOLS = frozenset({
+    "get_bist_eod_ohlcv",
+    "get_bist_snapshot",
+    "get_global_fx_spot",
+    "get_global_fx_history",
+    "get_global_fx_matrix",
+    "get_crypto_spots",
+    "get_crypto_klines",
+    "get_crypto_funding_rates",
+    "get_crypto_open_interest",
+    "get_deribit_iv_surface",
+    "get_crypto_fear_greed",
+    "get_news_headlines",
+    "get_viop_settlement",
+    "get_viop_term_structure",
+    "get_mkk_market_stats",
+})
+
+
+def _toolset() -> str:
+    value = os.environ.get("BIST_MCP_TOOLSET", "").strip().lower() or "all"
+    if value not in ("all", "core"):
+        print(
+            f"bist-trader-mcp: unknown BIST_MCP_TOOLSET={value!r}, using 'all'",
+            file=sys.stderr,
+        )
+        return "all"
+    return value
+
+
+def _enabled_tools() -> dict[str, dict[str, Any]]:
+    if _toolset() == "core":
+        return {n: i for n, i in TOOL_REGISTRY.items() if n in CORE_TOOLS}
+    return TOOL_REGISTRY
+
 
 @server.list_tools()
 async def _list_tools() -> list[Tool]:
@@ -2938,7 +2978,7 @@ async def _list_tools() -> list[Tool]:
             description=info["description"],
             inputSchema=info["inputSchema"],
         )
-        for name, info in TOOL_REGISTRY.items()
+        for name, info in _enabled_tools().items()
     ]
 
 
@@ -2946,8 +2986,13 @@ async def _list_tools() -> list[Tool]:
 async def _call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
     arguments = arguments or {}
     try:
-        entry = TOOL_REGISTRY.get(name)
-        if entry is None:
+        entry = _enabled_tools().get(name)
+        if entry is None and name in TOOL_REGISTRY:
+            result = {
+                "error": "tool_not_enabled",
+                "detail": f"{name} is not in BIST_MCP_TOOLSET=core; set it to 'all'.",
+            }
+        elif entry is None:
             result = {"error": "unknown_tool", "detail": name}
         else:
             handler = entry["handler"]

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Enesp4rl4k/bist-trader-mcp",
+  "title": "BIST Trader MCP",
+  "description": "BIST, VIOP, FX and crypto data and analysis tools over MCP. Not investment advice.",
+  "repository": {
+    "url": "https://github.com/Enesp4rl4k/bist-trader-mcp",
+    "source": "github"
+  },
+  "version": "0.4.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "bist-trader-mcp",
+      "version": "0.4.0",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        {
+          "name": "BIST_MCP_TOOLSET",
+          "description": "core = 15 tools that need no key or browser; all = every tool (default)",
+          "isRequired": false
+        },
+        {
+          "name": "TCMB_EVDS_API_KEY",
+          "description": "Free TCMB EVDS key, only for rate tools",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}
