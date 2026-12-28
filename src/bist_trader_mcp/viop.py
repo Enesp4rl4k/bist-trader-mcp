@@ -32,14 +32,53 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from ._cache import cache_get, cache_set
+from ._tz import ISTANBUL, now_istanbul
+from .bist_calendar import BIST_HOLIDAYS
 from .http_utils import SourceError, fetch_text
 
 VIOP_PAGE_URL = "https://www.isyatirim.com.tr/tr-tr/analiz/Sayfalar/viop.aspx"
 DEFAULT_CACHE_TTL_SECONDS = 60 * 60   # snapshot data, 1 h is plenty
+# v2: {"fetched_at", "rows"}. The old key held rows stamped with whatever date
+# a caller had asked for, so it must never be read again.
+_CACHE_KEY = "viop.snapshot.v2"
+
+# VIOP opens 09:30 and the page runs 15 minutes behind.
+_SESSION_VISIBLE_FROM = time(9, 45)
+SNAPSHOT_DATE_BASIS = (
+    "Sayfa veri tarihi yazmıyor. trade_date, çekim saatinden ve BIST tatil takviminden "
+    "çıkarılan son seans günüdür; kesin olan fetched_at alanıdır."
+)
+
+
+class OnlyCurrentSnapshotError(SourceError):
+    """A date other than the live snapshot's own was requested."""
+
+
+class SnapshotRows(list):
+    """Contract rows plus when the page was really fetched."""
+
+    def __init__(self, rows: Any = (), *, fetched_at: str, trade_date: str) -> None:
+        super().__init__(rows)
+        self.fetched_at = fetched_at
+        self.trade_date = trade_date
+
+    def replace(self, rows: Any) -> SnapshotRows:
+        return SnapshotRows(rows, fetched_at=self.fetched_at, trade_date=self.trade_date)
+
+
+def session_date_for(moment: datetime) -> date:
+    """Last session whose prices the page can be showing at ``moment``."""
+    local = moment.astimezone(ISTANBUL)
+    d = local.date()
+    if local.time() < _SESSION_VISIBLE_FROM:
+        d -= timedelta(days=1)
+    while d.weekday() >= 5 or d.isoformat() in BIST_HOLIDAYS:
+        d -= timedelta(days=1)
+    return d
 
 
 @dataclass
@@ -57,7 +96,7 @@ class VIOPContract:
 class VIOPSettlement:
     """One row from the live İş Yatırım VIOP snapshot."""
     contract: VIOPContract
-    trade_date: str           # YYYY-MM-DD (date of the snapshot)
+    trade_date: str           # YYYY-MM-DD, inferred session (see SNAPSHOT_DATE_BASIS)
     name: str
     last_price: float | None
     percent_change: float | None
@@ -72,6 +111,7 @@ class VIOPSettlement:
     volume: int | None = None
     high: float | None = None
     low: float | None = None
+    fetched_at: str | None = None  # ISO, Europe/Istanbul — when the page was read
 
 
 # Match both futures and options at the start of an İş Yatırım title attr.
@@ -138,7 +178,9 @@ def _to_int(raw: str | None) -> int | None:
         return None
 
 
-def _parse_html(html: str, trade_date: str) -> list[VIOPSettlement]:
+def _parse_html(
+    html: str, trade_date: str, fetched_at: str | None = None
+) -> list[VIOPSettlement]:
     """Extract VIOPSettlement rows from the rendered İş Yatırım page.
 
     The page uses one `<td title="CODE | description">` cell per row
@@ -180,6 +222,7 @@ def _parse_html(html: str, trade_date: str) -> list[VIOPSettlement]:
                 absolute_change=_to_float(cell(3)),
                 volume_tl=_to_float(cell(4)),
                 open_interest=_to_int(cell(5)),
+                fetched_at=fetched_at,
             )
         )
     return out
@@ -203,6 +246,7 @@ def _serialise(rows: list[VIOPSettlement]) -> list[dict[str, Any]]:
             "option_strike": r.contract.option_strike,
             "option_right": r.contract.option_right,
             "trade_date": r.trade_date,
+            "fetched_at": r.fetched_at,
             "name": r.name,
             "last_price": r.last_price,
             "percent_change": r.percent_change,
@@ -241,6 +285,7 @@ def _deserialise(rows: list[dict[str, Any]]) -> list[VIOPSettlement]:
                 absolute_change=r.get("absolute_change"),
                 volume_tl=r.get("volume_tl"),
                 open_interest=r.get("open_interest"),
+                fetched_at=r.get("fetched_at"),
             )
         )
     return out
@@ -251,7 +296,7 @@ async def fetch_daily_settlement(
     underlying_filter: str | None = None,
     use_cache: bool = True,
     cache_ttl_seconds: int = DEFAULT_CACHE_TTL_SECONDS,
-) -> list[VIOPSettlement]:
+) -> SnapshotRows:
     """Fetch all active VIOP contracts as a live snapshot.
 
     Note: This returns the **live** quote tape from İş Yatırım — last
@@ -260,40 +305,65 @@ async def fetch_daily_settlement(
     aggregate margin / volume / OI totals.
 
     Args:
-        trade_date: Cosmetic only — used as the `trade_date` stamp on
-            each row. Pass None to use today.
+        trade_date: Leave None. The page only has the current snapshot, so any
+            date other than the snapshot's own raises OnlyCurrentSnapshotError
+            instead of returning today's prices under that date.
         underlying_filter: Limit to one underlying (e.g. "XU030", "USD").
         use_cache: Serve from disk cache if fresh.
         cache_ttl_seconds: Cache lifetime (default 1 h).
     """
-    if trade_date is None:
-        td = date.today()
-    elif isinstance(trade_date, date):
-        td = trade_date
-    else:
-        td = _coerce_date(trade_date)
-    iso_date = td.isoformat()
+    now = now_istanbul()
+    current_session = session_date_for(now)
+    requested = _coerce_date(trade_date) if trade_date is not None else None
+    if requested is not None and requested != current_session:
+        raise OnlyCurrentSnapshotError(
+            "viop",
+            f"{requested.isoformat()} için veri yok: kaynak yalnızca güncel anlık görüntüyü "
+            f"veriyor (şu an {current_session.isoformat()} seansı). Geçmiş gün fiyatı bu "
+            "araçtan alınamaz; tarihi boş bırakın.",
+        )
 
-    cache_key = "viop.snapshot"
-    payload: list[dict[str, Any]] | None = None
+    rows: SnapshotRows | None = None
     if use_cache:
-        cached = cache_get(cache_key, ttl_seconds=cache_ttl_seconds)
-        if isinstance(cached, list):
-            payload = cached
+        cached = cache_get(_CACHE_KEY, ttl_seconds=cache_ttl_seconds)
+        rows = _rows_from_cache(cached, current_session)
 
-    if payload is None:
+    if rows is None:
         html = await _fetch_html()
-        rows = _parse_html(html, trade_date=iso_date)
-        if not rows:
+        fetched_at = now_istanbul()
+        iso = fetched_at.isoformat(timespec="seconds")
+        session = session_date_for(fetched_at).isoformat()
+        parsed = _parse_html(html, trade_date=session, fetched_at=iso)
+        if not parsed:
             raise SourceError("viop", "0 rows parsed from İş Yatırım page")
-        payload = _serialise(rows)
-        cache_set(cache_key, payload, ttl_seconds=cache_ttl_seconds)
+        cache_set(
+            _CACHE_KEY,
+            {"fetched_at": iso, "rows": _serialise(parsed)},
+            ttl_seconds=cache_ttl_seconds,
+        )
+        rows = SnapshotRows(parsed, fetched_at=iso, trade_date=session)
 
-    rows = _deserialise(payload)
     if underlying_filter:
         uf = underlying_filter.upper().strip()
-        rows = [r for r in rows if r.contract.underlying == uf]
+        rows = rows.replace(r for r in rows if r.contract.underlying == uf)
     return rows
+
+
+def _rows_from_cache(cached: Any, current_session: date) -> SnapshotRows | None:
+    """Cached rows, unless they belong to an earlier session."""
+    if not isinstance(cached, dict) or not isinstance(cached.get("rows"), list):
+        return None
+    try:
+        fetched_at = datetime.fromisoformat(str(cached.get("fetched_at")))
+    except ValueError:
+        return None
+    if session_date_for(fetched_at) != current_session:
+        return None
+    return SnapshotRows(
+        _deserialise(cached["rows"]),
+        fetched_at=str(cached["fetched_at"]),
+        trade_date=current_session.isoformat(),
+    )
 
 
 async def fetch_option_chain(
@@ -303,7 +373,7 @@ async def fetch_option_chain(
     as_of: date | str | None = None,
     use_cache: bool = True,
     cache_ttl_seconds: int = DEFAULT_CACHE_TTL_SECONDS,
-) -> list[VIOPSettlement]:
+) -> SnapshotRows:
     """Options-only chain for one underlying, optionally pinned to one expiry.
 
     Returns rows sorted by (expiry, strike, right). Callers wanting an
@@ -329,7 +399,7 @@ async def fetch_option_chain(
             s.contract.option_right or "",
         )
     )
-    return opts
+    return settlements.replace(opts)
 
 
 async def fetch_term_structure(
@@ -337,7 +407,7 @@ async def fetch_term_structure(
     as_of: date | str | None = None,
     use_cache: bool = True,
     cache_ttl_seconds: int = DEFAULT_CACHE_TTL_SECONDS,
-) -> list[VIOPSettlement]:
+) -> SnapshotRows:
     """Futures-only term structure for one underlying, sorted by expiry."""
     settlements = await fetch_daily_settlement(
         trade_date=as_of,
@@ -347,7 +417,7 @@ async def fetch_term_structure(
     )
     futs = [s for s in settlements if s.contract.contract_type == "future"]
     futs.sort(key=lambda s: (s.contract.expiry_year, s.contract.expiry_month))
-    return futs
+    return settlements.replace(futs)
 
 
 def _coerce_date(value: date | str) -> date:
@@ -365,6 +435,9 @@ __all__ = [
     "VIOPContract",
     "VIOPSettlement",
     "VIOP_PAGE_URL",
+    "SNAPSHOT_DATE_BASIS",
+    "OnlyCurrentSnapshotError",
+    "SnapshotRows",
     "parse_contract_code",
     "fetch_daily_settlement",
     "fetch_term_structure",

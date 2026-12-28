@@ -9,7 +9,7 @@ import pytest
 from bist_trader_mcp import tools
 from bist_trader_mcp.evds import EVDSObservation
 from bist_trader_mcp.fx import _tenor_to_days, fx_forward_curve
-from bist_trader_mcp.series_catalog import POLICY_RATE_SERIES, USDTRY_SELLING
+from bist_trader_mcp.series_catalog import TCMB_AVG_FUNDING_COST, USDTRY_SELLING
 
 
 def test_tenor_parsing():
@@ -37,7 +37,8 @@ def test_high_dom_low_for_widens_forward():
 def test_cip_matches_closed_form():
     spot, r_d, r_f = 38.0, 0.45, 0.05
     pts = fx_forward_curve(spot=spot, domestic_rate_pct=45.0, foreign_rate_pct=5.0, tenors=["3M"])
-    expected = spot * math.exp((r_d - r_f) * pts[0].days / 365.0)
+    t = pts[0].days / 365.0
+    expected = spot * (1 + r_d * t) / (1 + r_f * t)
     assert math.isclose(pts[0].forward_outright, expected, rel_tol=1e-9)
 
 
@@ -58,7 +59,7 @@ async def test_forward_curve_pulls_spot_and_dom_rate(monkeypatch):
     fake = _FakeClient(
         {
             USDTRY_SELLING: [("2026-05-14", 38.0)],
-            POLICY_RATE_SERIES["policy_rate_1w_repo"]: [("2026-05-14", 45.0)],
+            TCMB_AVG_FUNDING_COST: [("2026-05-14", 45.0)],
         }
     )
 

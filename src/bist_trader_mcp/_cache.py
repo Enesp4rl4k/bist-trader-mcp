@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -50,8 +51,20 @@ def cache_path_for(key: str) -> Path:
     return _cache_root() / f"{_safe_key(key)}.json"
 
 
+@dataclass(frozen=True)
+class CacheEntry:
+    value: Any
+    saved_at: datetime  # timezone-aware; when the value was really stored
+
+
 def cache_get(key: str, ttl_seconds: int) -> Any | None:
     """Return cached value if file exists and is not older than TTL."""
+    entry = cache_get_entry(key, ttl_seconds)
+    return entry.value if entry is not None else None
+
+
+def cache_get_entry(key: str, ttl_seconds: int) -> CacheEntry | None:
+    """Like ``cache_get`` but also tells when the value was stored."""
     path = cache_path_for(key)
     if not path.is_file():
         return None
@@ -74,7 +87,7 @@ def cache_get(key: str, ttl_seconds: int) -> Any | None:
     age_seconds = (datetime.now(timezone.utc) - saved_at).total_seconds()
     if age_seconds > ttl_seconds:
         return None
-    return data.get("value")
+    return CacheEntry(value=data.get("value"), saved_at=saved_at)
 
 
 def cache_set(key: str, value: Any, ttl_seconds: int) -> None:

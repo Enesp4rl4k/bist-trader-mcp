@@ -32,19 +32,19 @@ DEFAULT_FUNDING_TTL = 600   # 10 min
 
 @dataclass
 class CryptoSpot:
-    """One coin's aggregated spot snapshot from CoinGecko."""
+    """One coin's CoinGecko snapshot. Money fields are in the requested vs_currency."""
     coin_id: str
     symbol: str
     name: str
-    price_usd: float | None
-    market_cap_usd: float | None
+    price: float | None
+    market_cap: float | None
     market_cap_rank: int | None
-    volume_24h_usd: float | None
+    volume_24h: float | None
     change_24h_pct: float | None
     change_7d_pct: float | None
-    high_24h_usd: float | None
-    low_24h_usd: float | None
-    ath_usd: float | None
+    high_24h: float | None
+    low_24h: float | None
+    ath: float | None
     ath_date: str | None
     as_of: str
 
@@ -63,7 +63,7 @@ async def fetch_coin_spots(
     """
     if not coin_ids:
         return []
-    key = f"crypto.coingecko.spots:{vs_currency}:{','.join(sorted(coin_ids))}"
+    key = f"crypto.coingecko.spots.v2:{vs_currency}:{','.join(sorted(coin_ids))}"
     if use_cache:
         cached = cache_get(key, ttl_seconds=DEFAULT_SPOT_TTL)
         if isinstance(cached, list):
@@ -100,16 +100,16 @@ def _spot_from_api(d: dict[str, Any]) -> CryptoSpot:
         coin_id=str(d.get("id") or ""),
         symbol=str(d.get("symbol") or "").upper(),
         name=str(d.get("name") or ""),
-        price_usd=_f(d.get("current_price")),
-        market_cap_usd=_f(d.get("market_cap")),
+        price=_f(d.get("current_price")),
+        market_cap=_f(d.get("market_cap")),
         market_cap_rank=_i(d.get("market_cap_rank")),
-        volume_24h_usd=_f(d.get("total_volume")),
+        volume_24h=_f(d.get("total_volume")),
         change_24h_pct=_f(d.get("price_change_percentage_24h_in_currency")
                           or d.get("price_change_percentage_24h")),
         change_7d_pct=_f(d.get("price_change_percentage_7d_in_currency")),
-        high_24h_usd=_f(d.get("high_24h")),
-        low_24h_usd=_f(d.get("low_24h")),
-        ath_usd=_f(d.get("ath")),
+        high_24h=_f(d.get("high_24h")),
+        low_24h=_f(d.get("low_24h")),
+        ath=_f(d.get("ath")),
         ath_date=str(d.get("ath_date") or "") or None,
         as_of=str(d.get("last_updated") or ""),
     )

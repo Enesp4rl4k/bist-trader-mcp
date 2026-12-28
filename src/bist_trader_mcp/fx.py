@@ -6,20 +6,26 @@ forward market is illiquid for retail; CIP-implied forwards are the
 practical reference used by Turkish corporates and offshore desks.
 
 Math:
-    F(T) = S * exp((r_dom - r_for) * T)
+    T <= 1 year:  F(T) = S * (1 + r_dom * T) / (1 + r_for * T)
+    T >  1 year:  F(T) = S * ((1 + r_dom) / (1 + r_for)) ** T
     forward_points = (F - S) * pip_factor
 
 where:
     S            = spot (quoted as DOMESTIC per FOREIGN, i.e. TRY per USD)
     r_dom        = TL rate, decimal
     r_for        = USD/EUR/etc. rate, decimal
-    T            = year-fraction
+    T            = year-fraction, days / 365 on both legs
     pip_factor   = 10_000 for USDTRY/EURTRY (4-decimal quote)
+
+Money-market rates (policy rate, TLREF, SOFR, EURIBOR) are quoted as simple
+annual rates, so they must not be fed to exp(). At TRY 45% / USD 4.5% for one
+year and spot 40 the forward is 55.50; exp() gives 59.97, i.e. 8% too high.
+Beyond one year the rate is read as an annually compounded yield; both
+formulas agree at T = 1.
 """
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 
@@ -66,9 +72,8 @@ def fx_forward_curve(
 ) -> list[ForwardPoint]:
     """Build the forward curve from CIP. Returns one row per tenor.
 
-    Rates passed as percent (e.g. 45.0 = %45). All compounding is
-    continuous to keep the algebra clean — the difference vs simple
-    interest is < 0.5 bps at one year for typical TL/USD spreads.
+    Rates are simple annual rates in percent (e.g. 45.0 = %45); see the
+    module docstring for the convention.
     """
     if spot <= 0:
         raise ValueError("spot must be positive")
@@ -81,7 +86,10 @@ def fx_forward_curve(
     for ten in tenors:
         days = _tenor_to_days(ten)
         t = days / 365.0
-        fwd = spot * math.exp((r_dom - r_for) * t)
+        if t <= 1.0:
+            fwd = spot * (1.0 + r_dom * t) / (1.0 + r_for * t)
+        else:
+            fwd = spot * ((1.0 + r_dom) / (1.0 + r_for)) ** t
         points = (fwd - spot) * pip_factor
         out.append(
             ForwardPoint(

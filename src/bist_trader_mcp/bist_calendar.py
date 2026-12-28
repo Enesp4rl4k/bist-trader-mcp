@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-from zoneinfo import ZoneInfo
+from ._tz import epoch_to_istanbul
 
 # ISO dates — BIST full-day closures (approximate; extend each year)
 BIST_HOLIDAYS: frozenset[str] = frozenset(
@@ -64,20 +63,12 @@ BIST_HALF_DAYS: frozenset[str] = frozenset(
 
 
 def is_bist_holiday(unix_ts: int) -> bool:
-    try:
-        d = datetime.fromtimestamp(int(unix_ts), tz=ZoneInfo("Europe/Istanbul")).date()
-    except Exception:
-        import datetime as dt
-        d = datetime.fromtimestamp(int(unix_ts), dt.timezone.utc).date()
+    d = epoch_to_istanbul(unix_ts).date()
     return d.isoformat() in BIST_HOLIDAYS
 
 
 def is_bist_half_day(unix_ts: int) -> bool:
-    try:
-        d = datetime.fromtimestamp(int(unix_ts), tz=ZoneInfo("Europe/Istanbul")).date()
-    except Exception:
-        import datetime as dt
-        d = datetime.fromtimestamp(int(unix_ts), dt.timezone.utc).date()
+    d = epoch_to_istanbul(unix_ts).date()
     return d.isoformat() in BIST_HALF_DAYS
 
 

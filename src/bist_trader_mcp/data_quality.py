@@ -4,18 +4,14 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any, Literal
-from zoneinfo import ZoneInfo
+
+from ._tz import epoch_to_istanbul
 
 QualityFlag = Literal["ok", "thin", "stale", "insufficient"]
 
 
 def _bar_hour_istanbul(unix_ts: int) -> int:
-    try:
-        dt = datetime.fromtimestamp(int(unix_ts), tz=ZoneInfo("Europe/Istanbul"))
-        return dt.hour
-    except Exception:
-        dt = datetime.fromtimestamp(int(unix_ts), tz=timezone.utc)
-        return dt.hour
+    return epoch_to_istanbul(unix_ts).hour
 
 
 def _median(values: list[int]) -> int:

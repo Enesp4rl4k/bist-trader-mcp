@@ -33,7 +33,8 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from ._browser import BrowserCallError, call_json_xhr, playwright_available
-from ._cache import cache_get, cache_set
+from ._cache import cache_get_entry, cache_set
+from ._tz import ISTANBUL, now_istanbul, today_istanbul
 from ._wip import wip_error
 from .http_utils import SourceError
 
@@ -46,6 +47,9 @@ KAP_PAGE_URL = "https://www.kap.org.tr/tr"
 # only_material) call. 5 min is short enough to keep "what just got
 # published?" queries fresh while shielding the WAF from rapid retries.
 KAP_DEFAULT_CACHE_TTL_SECONDS = 5 * 60
+
+# Oldest copy we will show when KAP blocks us — always marked stale.
+KAP_STALE_MAX_AGE_SECONDS = 24 * 3600
 
 # Substring filters used by the (rough) materiality heuristic. KAP itself
 # does not flag rows as material; we approximate by subject keyword.
@@ -64,6 +68,23 @@ MATERIAL_DISCLOSURE_KEYWORDS = (
     "Yönetim Kurulu",
     "Genel Kurul",
 )
+
+
+class DisclosureList(list):
+    """Disclosures plus when they were really fetched from KAP."""
+
+    def __init__(
+        self,
+        items: Any = (),
+        *,
+        fetched_at: str | None = None,
+        stale: bool = False,
+        warning: str | None = None,
+    ) -> None:
+        super().__init__(items)
+        self.fetched_at = fetched_at
+        self.stale = stale
+        self.warning = warning
 
 
 @dataclass
@@ -88,7 +109,11 @@ def _normalize_publish_date(raw: Any) -> str:
         return ""
     if isinstance(raw, int | float):
         try:
-            return datetime.fromtimestamp(raw / 1000).isoformat(timespec="minutes")
+            return (
+                datetime.fromtimestamp(raw / 1000, tz=ISTANBUL)
+                .replace(tzinfo=None)
+                .isoformat(timespec="minutes")
+            )
         except (OverflowError, OSError, ValueError):
             return ""
     if isinstance(raw, str):
@@ -160,7 +185,7 @@ async def fetch_disclosures(
     limit: int = 100,
     use_cache: bool = True,
     cache_ttl_seconds: int = KAP_DEFAULT_CACHE_TTL_SECONDS,
-) -> list[KAPDisclosure]:
+) -> DisclosureList:
     """Pull KAP disclosures within a date window.
 
     Args:
@@ -172,6 +197,10 @@ async def fetch_disclosures(
         limit: Max rows after filtering (hard cap 500).
         use_cache: Serve from disk cache when fresh (default 5 min TTL).
         cache_ttl_seconds: Cache lifetime in seconds.
+
+    Returns a list with ``fetched_at`` / ``stale`` / ``warning`` attributes.
+    When KAP blocks the request a copy up to 24 h old may be returned, marked
+    ``stale=True`` with its original fetch time; older copies are an error.
     """
     if not playwright_available():
         raise wip_error(
@@ -181,8 +210,8 @@ async def fetch_disclosures(
             "playwright install chromium`.",
         )
 
-    since_date = _coerce(since) if since else date.today() - timedelta(days=7)
-    until_date = _coerce(until) if until else date.today()
+    since_date = _coerce(since) if since else today_istanbul() - timedelta(days=7)
+    until_date = _coerce(until) if until else today_istanbul()
     limit = max(1, min(int(limit), 500))
 
     body: dict[str, Any] = {
@@ -195,13 +224,17 @@ async def fetch_disclosures(
 
     # Cache key covers the API request shape — same request → same cache.
     # Post-filter args (only_material, limit) are applied AFTER cache.
-    cache_key = f"kap.disclosures:{json.dumps(body, sort_keys=True)}"
+    # v2: older entries may carry a refreshed (false) save time.
+    cache_key = f"kap.disclosures.v2:{json.dumps(body, sort_keys=True)}"
 
     payload: Any = None
+    fetched_at = now_istanbul()
+    warning: str | None = None
     if use_cache:
-        cached = cache_get(cache_key, ttl_seconds=cache_ttl_seconds)
-        if isinstance(cached, list):
-            payload = cached
+        cached = cache_get_entry(cache_key, ttl_seconds=cache_ttl_seconds)
+        if cached is not None and isinstance(cached.value, list):
+            payload = cached.value
+            fetched_at = cached.saved_at.astimezone(ISTANBUL)
 
     if payload is None:
         try:
@@ -214,20 +247,26 @@ async def fetch_disclosures(
                 wait_after_nav_ms=6_000,
             )
         except BrowserCallError as e:
-            # Graceful degradation: if KAP's WAF rate-limited us this
-            # minute but we have a stale cache entry (TTL expired but
-            # file still around), serve the stale data rather than
-            # failing the user's query. Yesterday's disclosures are
-            # almost always more useful than no disclosures.
-            stale = cache_get(cache_key, ttl_seconds=24 * 3600)
-            if isinstance(stale, list):
-                payload = stale
-            else:
-                raise SourceError("kap", str(e)) from e
-
-        if not isinstance(payload, list):
-            raise SourceError("kap", f"unexpected payload shape: {type(payload)}")
-        cache_set(cache_key, payload, ttl_seconds=cache_ttl_seconds)
+            # KAP blocked us. An older copy is still useful, but only if the
+            # reader is told how old it is — and it must not be saved again,
+            # or its age would restart from zero.
+            old = cache_get_entry(cache_key, ttl_seconds=KAP_STALE_MAX_AGE_SECONDS)
+            if old is None or not isinstance(old.value, list):
+                raise SourceError(
+                    "kap", f"{e} (son 24 saate ait kayıtlı kopya da yok)"
+                ) from e
+            payload = old.value
+            fetched_at = old.saved_at.astimezone(ISTANBUL)
+            warning = (
+                f"ESKİ VERİ: KAP isteği engellendi. Gösterilen liste "
+                f"{fetched_at:%d.%m.%Y %H:%M} tarihinde çekilmiş kopyadır; sonrasındaki "
+                "bildirimler eksik olabilir."
+            )
+        else:
+            if not isinstance(payload, list):
+                raise SourceError("kap", f"unexpected payload shape: {type(payload)}")
+            fetched_at = now_istanbul()
+            cache_set(cache_key, payload, ttl_seconds=cache_ttl_seconds)
 
     parsed = [_parse(r) for r in payload if isinstance(r, dict)]
     out = [d for d in parsed if d is not None]
@@ -240,4 +279,9 @@ async def fetch_disclosures(
 
     # Newest first.
     out.sort(key=lambda d: d.publish_date, reverse=True)
-    return out[:limit]
+    return DisclosureList(
+        out[:limit],
+        fetched_at=fetched_at.isoformat(timespec="seconds"),
+        stale=warning is not None,
+        warning=warning,
+    )

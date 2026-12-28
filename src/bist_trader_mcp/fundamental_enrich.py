@@ -158,9 +158,13 @@ async def enrich_fundamental_snapshot(
                 }
                 for d in items[:6]
             ]
+            if items.stale:
+                fetched["kap_stale"] = {"fetched_at": items.fetched_at}
+                errors.append(f"kap:{items.warning}")
             if items:
+                label = "KAP (ESKİ KOPYA)" if items.stale else "KAP"
                 highlights_tr.append(
-                    f"KAP: son bildirim — {items[0].publish_date} "
+                    f"{label}: son bildirim — {items[0].publish_date} "
                     f"{(items[0].subject or '')[:60]}"
                 )
         except (SourceError, Exception) as e:
@@ -168,13 +172,16 @@ async def enrich_fundamental_snapshot(
 
         try:
             snaps = await fetch_snapshot([core])
-            if snaps:
+            if snaps and snaps[0].error:
+                errors.append(f"snapshot:{snaps[0].error}")
+            elif snaps:
                 s = snaps[0]
                 fetched["bist_snapshot"] = {
                     "last_price": s.last_price,
                     "change_pct": s.change_pct,
                     "volume": s.volume,
                     "market_state": s.market_state,
+                    "as_of": s.as_of,
                 }
                 if s.change_pct is not None:
                     highlights_tr.append(f"BIST spot: {s.last_price} ({s.change_pct:+.2f}%)")

@@ -61,7 +61,8 @@ def test_empty_snapshot_fields():
     assert snap.ticker == "THYAO"
     assert snap.last_price is None
     assert snap.change is None
-    assert snap.as_of  # non-empty string
+    assert snap.as_of is None  # no data → no timestamp
+    assert snap.error
 
 
 def test_market_summary_symbols_covers_key_assets():

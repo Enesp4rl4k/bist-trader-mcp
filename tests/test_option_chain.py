@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from bist_trader_mcp import tools
-from bist_trader_mcp.viop import VIOPContract, VIOPSettlement
+from bist_trader_mcp.viop import SnapshotRows, VIOPContract, VIOPSettlement
 
 
 def _opt(strike: float, right: str, last: float, expiry=(2026, 6)) -> VIOPSettlement:
@@ -37,7 +37,9 @@ async def test_chain_no_iv_inputs_returns_rows_only(monkeypatch):
     chain = [_opt(3400, "C", 120.0), _opt(3500, "P", 60.0)]
 
     async def _fake(**kw):
-        return chain
+        return SnapshotRows(
+            chain, fetched_at="2026-05-14T15:00:00+03:00", trade_date="2026-05-14"
+        )
 
     monkeypatch.setattr(tools, "fetch_option_chain", _fake)
 
@@ -61,7 +63,9 @@ async def test_chain_with_iv_inputs_solves_and_summarises(monkeypatch):
     ]
 
     async def _fake(**kw):
-        return chain
+        return SnapshotRows(
+            chain, fetched_at="2026-05-14T15:00:00+03:00", trade_date="2026-05-14"
+        )
 
     monkeypatch.setattr(tools, "fetch_option_chain", _fake)
 
@@ -94,7 +98,7 @@ async def test_chain_filters_to_specific_expiry(monkeypatch):
     async def _fake(**kw):
         captured.update(kw)
         # apply the filter the real fetch would
-        return [
+        rows = [
             r
             for r in chain
             if (
@@ -102,6 +106,9 @@ async def test_chain_filters_to_specific_expiry(monkeypatch):
                 and kw.get("expiry_month") in (None, r.contract.expiry_month)
             )
         ]
+        return SnapshotRows(
+            rows, fetched_at="2026-05-14T15:00:00+03:00", trade_date="2026-05-14"
+        )
 
     monkeypatch.setattr(tools, "fetch_option_chain", _fake)
 
