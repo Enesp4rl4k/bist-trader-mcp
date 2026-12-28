@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from ._tz import ISTANBUL, epoch_to_istanbul, today_istanbul
 from .http_utils import SourceError, fetch_json
 
 
@@ -46,7 +47,7 @@ def _bist_to_yahoo(ticker: str) -> str:
 
 
 def _epoch(d: date) -> int:
-    return int(datetime(d.year, d.month, d.day).timestamp())
+    return int(datetime(d.year, d.month, d.day, tzinfo=ISTANBUL).timestamp())
 
 
 async def fetch_eod_ohlcv(
@@ -56,7 +57,7 @@ async def fetch_eod_ohlcv(
     period: str | None = None,
 ) -> list[OHLCVBar]:
     """Fetch daily OHLCV bars for a BIST symbol."""
-    until_date = _coerce(until) if until else date.today()
+    until_date = _coerce(until) if until else today_istanbul()
     since_date = (
         _coerce(since)
         if since
@@ -107,7 +108,7 @@ def _parse_yahoo_chart(payload: Any, ticker: str) -> list[OHLCVBar]:
         if close is None:
             continue
         try:
-            bar_date = datetime.fromtimestamp(int(ts)).date().isoformat()
+            bar_date = epoch_to_istanbul(ts).date().isoformat()
         except (OverflowError, OSError, ValueError):
             continue
         bars.append(

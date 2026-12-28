@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 
-from .bist_snapshot import PriceSnapshot, fetch_snapshot
+from .bist_snapshot import PriceSnapshot, _empty_snapshot, fetch_snapshot
 
 GLOBAL_INDICES = {
     # US
@@ -125,7 +125,7 @@ async def fetch_global_pulse(
     for (category, aliases_list, symbols), result in zip(cat_for, results,
                                                           strict=False):
         if isinstance(result, BaseException):
-            out[category] = {}
+            out[category] = {a: _empty_snapshot(a, str(result)) for a in aliases_list}
             continue
         bucket: dict[str, PriceSnapshot] = {}
         # fetch_snapshot returns list aligned with symbols input

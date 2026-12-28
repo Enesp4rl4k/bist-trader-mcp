@@ -90,7 +90,7 @@ class BTCNetworkStats:
 
 async def fetch_btc_network_stats(use_cache: bool = True) -> BTCNetworkStats:
     """Bitcoin network stats via blockchain.info public endpoints."""
-    key = "onchain.btc.netstats"
+    key = "onchain.btc.netstats.v2"  # v2: hashrate really in TH/s
     if use_cache:
         cached = cache_get(key, ttl_seconds=DEFAULT_TTL * 2)
         if isinstance(cached, dict):
@@ -113,7 +113,8 @@ async def fetch_btc_network_stats(use_cache: bool = True) -> BTCNetworkStats:
     }
 
     snap = BTCNetworkStats(
-        hashrate_th_s=_f(raw["hashrate"]),
+        # blockchain.info/q/hashrate answers in GH/s
+        hashrate_th_s=(ghs / 1000.0 if (ghs := _f(raw["hashrate"])) is not None else None),
         difficulty=_f(raw["difficulty"]),
         # totalbc returns satoshis × 10^something; doc says satoshis
         total_btc_in_circulation=(

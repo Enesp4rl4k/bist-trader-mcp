@@ -30,7 +30,7 @@ RECIPES: dict[str, RecipeMeta] = {
         name="tr_macro_backdrop",
         filename="tr_macro_backdrop.pine",
         description=(
-            "Overlay TR macro context (TCMB policy rate, corridor, CPI YoY) "
+            "Overlay TR macro context (TCMB policy rate, overnight TL rates, CPI YoY) "
             "and PPK meeting day markers on any chart. Pure snapshot — does "
             "not animate over time."
         ),
@@ -189,6 +189,8 @@ def render_recipe(name: str, data: dict[str, Any]) -> str:
         token = "{{" + placeholder + "}}"
         if isinstance(value, list | dict):
             rendered_value = json.dumps(value)
+        elif value is None:
+            rendered_value = "na"  # Pine's "no value"
         else:
             rendered_value = str(value)
         body = body.replace(token, rendered_value)
