@@ -17,8 +17,21 @@ from __future__ import annotations
 # -----------------------------------------------------------------------------
 # Policy / overnight / repo rates  — ALIVE 2026-05-11
 # -----------------------------------------------------------------------------
-# TCMB 1-week repo policy rate (the headline number the press quotes)
-TCMB_POLICY_RATE_1W_REPO = "TP.APIFON4"
+# Names below are EVDS's own, read from the public catalogue
+# (https://evds3.tcmb.gov.tr/tumSeriler) on 2026-12-28.
+
+# Policy rate — the number the PPK decides and the press quotes.
+#   group bie_bispolfaiz: "Türkiye (TUR) Merkez Bankası Politika Faiz Oranı"
+# MONTHLY, month-end value, published after the month closes: a decision shows
+# up only once that month is out. Never request it together with daily series —
+# EVDS would convert the whole answer to one frequency.
+TCMB_POLICY_RATE_1W_REPO = "TP.BISPOLFAIZ.TUR"
+
+# Weighted average cost of CBRT funding (AOFM) — NOT the policy rate.
+#   group bie_apifon: "TCMB Ağırlıklı Ortalama Fonlama Maliyeti"
+# What banks actually paid. It leaves the policy rate whenever TCMB funds
+# through other channels (April 2026: AOFM 40.00, policy rate 37.00).
+TCMB_AVG_FUNDING_COST = "TP.APIFON4"
 
 # BIST TLREF — daily TL overnight reference rate (the post-2024 effective
 # overnight benchmark; the legacy APIFON1/2 corridor concept retired).
@@ -28,10 +41,16 @@ BIST_TLREF_INDEX_CLOSE = "TP.BISTTLREF.KAPANIS"
 # Borsa İstanbul overnight repo (weighted avg) — useful for funding-stress reads
 BIST_OVERNIGHT_REPO_AVG_RATE = "TP.AOFOBAP"
 
-POLICY_RATE_SERIES: dict[str, str] = {
-    "policy_rate_1w_repo": TCMB_POLICY_RATE_1W_REPO,
+# Business-day series; safe to request in one call.
+DAILY_RATE_SERIES: dict[str, str] = {
+    "tcmb_avg_funding_cost": TCMB_AVG_FUNDING_COST,
     "tlref_overnight": BIST_TLREF_RATE,
     "bist_overnight_repo": BIST_OVERNIGHT_REPO_AVG_RATE,
+}
+
+POLICY_RATE_SERIES: dict[str, str] = {
+    "policy_rate_1w_repo": TCMB_POLICY_RATE_1W_REPO,
+    **DAILY_RATE_SERIES,
 }
 
 # RETIRED — kept for documentation only. These returned HTTP 400 on the

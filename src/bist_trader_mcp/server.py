@@ -148,6 +148,19 @@ def _register(
     }
 
 
+def _reject_unknown_args(name: str, args: dict[str, Any]) -> dict[str, Any] | None:
+    """Error for a misspelt filter, which would otherwise widen the answer."""
+    allowed = set(TOOL_REGISTRY[name]["inputSchema"]["properties"])
+    unknown = sorted(set(args) - allowed)
+    if not unknown:
+        return None
+    return {
+        "error": "unknown_argument",
+        "detail": f"Tanınmayan parametre: {', '.join(unknown)}. "
+        f"Geçerli olanlar: {', '.join(sorted(allowed))}.",
+    }
+
+
 # --- Rates / TCMB ---------------------------------------------------------
 
 _register(
@@ -173,7 +186,8 @@ _register(
 _register(
     "get_repo_curve",
     description=(
-        "Turkish TL money-market / repo panel: TCMB 1w policy rate, BIST "
+        "Turkish TL money-market / repo panel: TCMB policy rate (monthly), "
+        "TCMB weighted average funding cost (AOFM), BIST "
         "TLREF (effective O/N), and BIST O/N weighted-avg repo, plus "
         "cross-spreads in bps (TL funding stress signals). Source: TCMB "
         "EVDS. Use this as the short-end complement to get_yield_curve."
@@ -194,8 +208,11 @@ _register(
 _register(
     "get_tcmb_policy_rates",
     description=(
-        "TCMB policy rate (1w repo) plus overnight corridor over a window. "
-        "Source: TCMB EVDS TP.APIFON family."
+        "TCMB policy rate (PPK decision, monthly month-end value) plus daily "
+        "effective TL funding rates over a window: TCMB weighted average "
+        "funding cost (AOFM — not the policy rate), TLREF, BIST O/N repo. "
+        "Read `warnings`: it says when the latest decision is not in yet. "
+        "Source: TCMB EVDS."
     ),
     input_schema={
         "type": "object",
@@ -256,7 +273,9 @@ _register(
     description=(
         "List KAP disclosures within a date window. Optional ticker filter. "
         "`only_material=true` keeps high-signal subjects (material, "
-        "transactions, dividends, mergers, tenders). Source: KAP public JSON."
+        "transactions, dividends, mergers, tenders). Source: KAP public JSON. "
+        "If `stale` is true KAP was unreachable and this is an older copy "
+        "fetched at `fetched_at`: tell the user."
     ),
     input_schema={
         "type": "object",
@@ -268,7 +287,8 @@ _register(
             "limit": {"type": "integer", "default": 100},
         },
     },
-    handler=lambda args: get_kap_disclosures(
+    handler=lambda args: _reject_unknown_args("get_kap_disclosures", args)
+    or get_kap_disclosures(
         ticker=args.get("ticker"),
         since=args.get("since"),
         until=args.get("until"),
@@ -607,15 +627,21 @@ _register(
 _register(
     "get_viop_settlement",
     description=(
-        "All VIOP contract settlement rows (futures + options) for one "
-        "trade date. Optional underlying filter. "
+        "CURRENT snapshot of all VIOP contracts (futures + options): last "
+        "price, % change, volume. At least 15 min delayed; not official "
+        "settlement and no history — a past trade_date returns an error. "
+        "`fetched_at` is when the page was read; `trade_date` is the inferred "
+        "session. Optional underlying filter. "
         "Set `format='compact'` for a CSV-style string (saves ~70% tokens "
         "for the full 480+ contract table)."
     ),
     input_schema={
         "type": "object",
         "properties": {
-            "trade_date": {"type": "string"},
+            "trade_date": {
+                "type": "string",
+                "description": "Leave empty. Only the current session's date is accepted.",
+            },
             "underlying": {"type": "string"},
             "format": {
                 "type": "string",
@@ -638,7 +664,7 @@ _register(
         "Optionally pinned to one expiry (year + month). If spot_price "
         "and risk_free_rate_pct are passed, IV is solved per row and "
         "ATM IV + ±5% skew are reported per expiry. Source: İş Yatırım "
-        "viop.aspx (live last price + volume + OI) + bs IV math."
+        "viop.aspx (current snapshot only, no history; see `fetched_at`) + bs IV math."
     ),
     input_schema={
         "type": "object",
@@ -647,7 +673,10 @@ _register(
             "underlying": {"type": "string"},
             "expiry_year": {"type": "integer"},
             "expiry_month": {"type": "integer"},
-            "as_of": {"type": "string"},
+            "as_of": {
+                "type": "string",
+                "description": "Leave empty. Only the current session's date is accepted.",
+            },
             "spot_price": {"type": "number"},
             "risk_free_rate_pct": {"type": "number"},
             "dividend_yield_pct": {"type": "number", "default": 0.0},
@@ -680,14 +709,18 @@ _register(
     "get_viop_term_structure",
     description=(
         "Futures-only term structure for one VIOP underlying, sorted by "
-        "expiry. Useful for contango/backwardation and basis analysis."
+        "expiry. Useful for contango/backwardation and basis analysis. "
+        "Current snapshot only, no history; see `fetched_at`."
     ),
     input_schema={
         "type": "object",
         "required": ["underlying"],
         "properties": {
             "underlying": {"type": "string"},
-            "as_of": {"type": "string"},
+            "as_of": {
+                "type": "string",
+                "description": "Leave empty. Only the current session's date is accepted.",
+            },
         },
     },
     handler=lambda args: get_viop_term_structure(
@@ -977,7 +1010,9 @@ _register(
         "Turkish macro & monetary policy event calendar: TCMB PPK "
         "(MPC) decision dates, TÜİK TÜFE (CPI) and Yİ-ÜFE (PPI) "
         "release dates. Optional date window and category filter. "
-        "Source: static TCMB schedule + TÜİK 3rd-business-day rule."
+        "PPK dates: static list copied from TCMB's published calendar. "
+        "TÜİK dates: ESTIMATES (3rd weekday rule). Read `warnings`: it says "
+        "when the list does not cover the requested window."
     ),
     input_schema={
         "type": "object",
@@ -1008,8 +1043,9 @@ _register(
     "get_fx_forward_curve",
     description=(
         "CIP-implied FX forward outrights + forward points for USDTRY "
-        "or EURTRY. Spot + TL leg auto-pulled from TCMB EVDS; the "
-        "foreign rate (USD/EUR) must be supplied. Returns tenor × "
+        "or EURTRY. Spot + TL leg (TCMB AOFM) auto-pulled from TCMB EVDS; "
+        "supply the foreign rate (USD/EUR) — without it 4.5% is assumed and "
+        "flagged in `warnings`. Returns tenor × "
         "forward + pip points. Onshore TR forward market is illiquid; "
         "offshore NDFs typically track CIP plus a credit premium."
     ),
@@ -1023,8 +1059,7 @@ _register(
             },
             "foreign_rate_pct": {
                 "type": "number",
-                "default": 4.5,
-                "description": "USD or EUR rate in percent",
+                "description": "USD or EUR simple annual rate in percent",
             },
             "spot": {"type": "number"},
             "domestic_rate_pct": {"type": "number"},
@@ -1033,7 +1068,11 @@ _register(
     },
     handler=lambda args: get_fx_forward_curve(
         pair=str(args.get("pair", "USDTRY")),
-        foreign_rate_pct=float(args.get("foreign_rate_pct", 4.5)),
+        foreign_rate_pct=(
+            float(args["foreign_rate_pct"])
+            if args.get("foreign_rate_pct") is not None
+            else None
+        ),
         spot=(float(args["spot"]) if args.get("spot") is not None else None),
         domestic_rate_pct=(
             float(args["domestic_rate_pct"])
@@ -1308,7 +1347,7 @@ _register(
     "get_crypto_spots",
     description=(
         "Spot snapshots for a list of CoinGecko coins (price, market cap, "
-        "24h vol, 24h/7d % change, ATH). E.g. coin_ids=['bitcoin','ethereum']."
+        "24h vol, 24h/7d % change, ATH) in vs_currency. E.g. coin_ids=['bitcoin','ethereum']."
     ),
     input_schema={
         "type": "object",
@@ -3027,7 +3066,7 @@ RESOURCES = [
         "uri": "bist-trader://catalog/evds-series",
         "name": "EVDS series catalog",
         "description": "Curated TCMB EVDS series codes used by this MCP "
-                       "(policy rate, corridor, CPI, FX, DIBS yields).",
+                       "(policy rate, funding cost, CPI, FX, DIBS yields).",
         "mimeType": "application/json",
     },
     {
@@ -3096,6 +3135,10 @@ async def _render_daily_report() -> str:
     if "headline" in summary:
         lines.append(f"**{summary['headline']}**")
         lines.append("")
+    if summary.get("error"):
+        lines += [f"VERİ ALINAMADI: {summary.get('detail') or summary['error']}", ""]
+    elif summary.get("errors"):
+        lines += [f"Alınamayanlar: {', '.join(summary['errors'])}", ""]
     cats = summary.get("categories", {})
     for cat_name in ("bist_indices", "fx", "commodities", "crypto"):
         block = cats.get(cat_name) or {}
@@ -3108,8 +3151,9 @@ async def _render_daily_report() -> str:
             if last is None:
                 continue
             sign = "+" if (chg or 0) >= 0 else ""
-            lines.append(f"- **{sym}**: {last:,.4f}  ({sign}{chg:.2f}%)" if chg is not None
-                         else f"- **{sym}**: {last:,.4f}")
+            when = f" — {vals.get('as_of') or 'saat bilinmiyor'}"
+            lines.append(f"- **{sym}**: {last:,.4f}  ({sign}{chg:.2f}%){when}" if chg is not None
+                         else f"- **{sym}**: {last:,.4f}{when}")
         lines.append("")
     return "\n".join(lines)
 
@@ -3135,9 +3179,9 @@ PROMPTS_REGISTRY: dict[str, dict[str, Any]] = {
         ],
         "render": lambda args: (
             "TR rates için günlük rapor üret. Şu adımları takip et:\n"
-            "1. get_tcmb_policy_rates(lookback_months=12) ile politika faizi"
-            " ve koridoru çek.\n"
-            f"2. get_repo_curve(lookback_days={int(args.get('lookback_days', 90))})"
+            "1. get_tcmb_policy_rates() ile son 12 ayın politika faizi ve fonlama"
+            " maliyetini (AOFM) çek; warnings alanını rapora yaz.\n"
+            f"2. get_repo_curve(window_days={int(args.get('lookback_days', 90))})"
             " ile TLREF + O/N repo + spread.\n"
             "3. get_dibs_auctions() ile yaklaşan Hazine ihalelerini listele.\n"
             "4. get_economic_calendar() ile PPK + TÜİK yayın tarihleri.\n"

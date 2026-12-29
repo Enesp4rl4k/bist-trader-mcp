@@ -151,7 +151,7 @@ run_market_assistant(symbol="ASELS")            # BIST — chat_report + TV char
 run_market_assistant(symbol="BINANCE:BTCUSDT")
 run_scenario_assistant(symbol="F_XU0300625", market="viop")  # alias
 get_market_profile(symbol="THYAO")
-get_kap_disclosures(company="THYAO")            # fundamental layer (after checklist)
+get_kap_disclosures(ticker="THYAO")             # fundamental layer (after checklist)
 ```
 
 | Market | Example symbol | Default HTF → LTF |
@@ -215,7 +215,7 @@ MCP server for Turkish financial markets and global assets. Combines public data
 
 ### Rates / Treasury / CBRT
 - [WIP] `get_yield_curve` — Government bond benchmark curve; TCMB retired the old series, returns no data
-- [KEY] `get_tcmb_policy_rates` — 1w repo + corridor time series
+- [KEY] `get_tcmb_policy_rates` — policy rate (monthly) + funding cost (AOFM), TLREF, BIST O/N repo
 - [LIVE] `get_dibs_auctions` — Treasury auction calendar (quarterly PDF → pdfplumber → 22+ scheduled auctions)
 - [LIVE] `calculate_bond_metrics` — YTM, modified duration, convexity
 - [KEY] `list_catalog` — utilized EVDS series
@@ -228,7 +228,7 @@ MCP server for Turkish financial markets and global assets. Combines public data
 
 ### Derivatives — VIOP & Takasbank
 - [WIP] `get_viop_dashboard` (needs the browser extra) — **marketwide margin call + volume + OI** snapshot from Takasbank (Playwright + stealth)
-- [LIVE] `get_viop_settlement` — **live per-contract snapshot** (last price, % change, volume TL, OI) for all 480+ VIOP futures + options.
+- [LIVE] `get_viop_settlement` — **current per-contract snapshot, no history** (last price, % change, volume TL, OI) for all 480+ VIOP futures + options.
 - [LIVE] `get_viop_term_structure` — futures term structure (contango / backwardation)
 - [WIP] `get_viop_margin_parameters` — per-contract SPAN parameters (v0.4)
 - [WIP] `get_viop_margin_call_alerts` — per-contract margin ratio changing by 5%+ (v0.4)
@@ -355,13 +355,13 @@ If browser extras are not installed, the tools will return a **structured WIP pa
 
 Example natural language workflow for Claude:
 
-> "Open the BIST30 symbol, last 1 year. Overlay CBRT policy rate + corridor + current CPI as backdrop. Mark material KAP disclosures from last month as markers. Set an alert if foreign ownership drops by more than 2%."
+> "Open the BIST30 symbol, last 1 year. Overlay CBRT policy rate + overnight rates + current CPI as backdrop. Mark material KAP disclosures from last month as markers."
 
 Claude orchestrates these steps:
 
 ```
 1. bist-trader.render_pine_recipe(...)
-   → Pine v6 code (policy rate + corridor + CPI table)
+   → Pine v6 code (policy rate + O/N rates + CPI table)
 
 2. tradingview.chart_set_symbol("BIST:XU030")
 3. tradingview.chart_set_timeframe("1D")
@@ -375,9 +375,7 @@ Claude orchestrates these steps:
 
 7. tradingview.draw_shape (label for each event)
 
-8. tradingview.alert_create(...)
-
-9. tradingview.capture_screenshot() → Claude sends it to the user
+8. tradingview.capture_screenshot() → Claude sends it to the user
 ```
 
 A single natural language command, ~30 seconds, replacing hours of manual research flow.

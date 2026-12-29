@@ -25,9 +25,9 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any
 
+from ._tz import epoch_to_iso
 from .http_utils import SourceError, fetch_json
 
 YAHOO_CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
@@ -47,7 +47,8 @@ class PriceSnapshot:
     volume: float | None
     market_state: str | None     # "REGULAR", "PRE", "POST", "CLOSED"
     currency: str | None
-    as_of: str                   # ISO timestamp of the data point
+    as_of: str | None            # ISO time of the price (+03:00); None if unknown
+    error: str | None = None     # why there is no price; None on success
 
 
 # Market summary symbols — covers the core TR market pulse
@@ -75,7 +76,8 @@ def _to_yahoo(ticker: str) -> str:
     # Already a Yahoo symbol?
     if "=" in t or "-" in t or t.startswith("^"):
         return t
-    if t.endswith(".IS"):
+    # "THYAO.IS", but also "FTSEMIB.MI" / "000001.SS": exchange already given.
+    if "." in t:
         return t
 
     # Check if it's a known market summary alias
@@ -97,23 +99,17 @@ async def _fetch_one_snapshot(ticker: str, yahoo_symbol: str) -> PriceSnapshot:
 
     try:
         payload = await fetch_json(url, params=params, source="yahoo")
-    except SourceError:
-        return PriceSnapshot(
-            ticker=ticker,
-            last_price=None, previous_close=None, open=None,
-            day_high=None, day_low=None,
-            change=None, change_pct=None, volume=None,
-            market_state=None, currency=None,
-            as_of=datetime.now().isoformat(timespec="seconds"),
-        )
+    except SourceError as e:
+        return _empty_snapshot(ticker, str(e))
 
     if not isinstance(payload, dict):
-        return _empty_snapshot(ticker)
+        return _empty_snapshot(ticker, f"unexpected payload type: {type(payload).__name__}")
 
     chart = payload.get("chart") or {}
     results = chart.get("result") or []
     if not results:
-        return _empty_snapshot(ticker)
+        detail = (chart.get("error") or {}).get("description") or "no data returned"
+        return _empty_snapshot(ticker, f"{yahoo_symbol}: {detail}")
 
     r0 = results[0]
     meta = r0.get("meta") or {}
@@ -121,6 +117,8 @@ async def _fetch_one_snapshot(ticker: str, yahoo_symbol: str) -> PriceSnapshot:
     # Extract latest price from meta (most reliable)
     last_price = _sf(meta.get("regularMarketPrice"))
     prev_close = _sf(meta.get("chartPreviousClose") or meta.get("previousClose"))
+    if last_price is None:
+        return _empty_snapshot(ticker, f"{yahoo_symbol}: response has no price")
     currency = meta.get("currency")
     market_state = meta.get("marketState")
 
@@ -144,15 +142,11 @@ async def _fetch_one_snapshot(ticker: str, yahoo_symbol: str) -> PriceSnapshot:
         change = last_price - prev_close
         change_pct = (change / prev_close) * 100.0
 
-    # Timestamp
-    timestamps = r0.get("timestamp") or []
-    if timestamps:
-        try:
-            as_of = datetime.fromtimestamp(int(timestamps[-1])).isoformat(timespec="seconds")
-        except (OverflowError, OSError, ValueError):
-            as_of = datetime.now().isoformat(timespec="seconds")
-    else:
-        as_of = datetime.now().isoformat(timespec="seconds")
+    # Time of the price itself. Unknown stays unknown — never "now".
+    as_of = epoch_to_iso(meta.get("regularMarketTime"))
+    if as_of is None:
+        timestamps = r0.get("timestamp") or []
+        as_of = epoch_to_iso(timestamps[-1]) if timestamps else None
 
     return PriceSnapshot(
         ticker=ticker,
@@ -187,14 +181,15 @@ def _round(v: float | None, digits: int = 4) -> float | None:
     return round(v, digits)
 
 
-def _empty_snapshot(ticker: str) -> PriceSnapshot:
+def _empty_snapshot(ticker: str, error: str = "no data") -> PriceSnapshot:
     return PriceSnapshot(
         ticker=ticker,
         last_price=None, previous_close=None, open=None,
         day_high=None, day_low=None,
         change=None, change_pct=None, volume=None,
         market_state=None, currency=None,
-        as_of=datetime.now().isoformat(timespec="seconds"),
+        as_of=None,
+        error=error,
     )
 
 

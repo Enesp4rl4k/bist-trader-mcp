@@ -11,6 +11,7 @@ import math
 from datetime import date, timedelta
 from typing import Any
 
+from ._tz import today_istanbul
 from ._wip import wip_payload
 from .backtest import SIGNAL_GENERATORS, run_backtest
 from .bist_eod import fetch_eod_ohlcv
@@ -22,7 +23,13 @@ from .bist_sectors import (
 from .bist_snapshot import fetch_market_summary as _fetch_market_summary
 from .bist_snapshot import fetch_snapshot as _fetch_snapshot
 from .bond_math import bond_metrics
+from .calendar_data import (
+    MPC_LAST_VERIFIED,
+    MPC_SOURCE_URLS,
+    mpc_coverage,
+)
 from .calendar_data import build_calendar as _build_calendar
+from .calendar_data import calendar_warnings as _calendar_warnings
 from .chart_scenarios import (
     analyze_chart_scenarios as _analyze_chart_scenarios,
 )
@@ -32,6 +39,7 @@ from .chart_scenarios import (
 from .correlation import correlation_matrix as _correlation_matrix
 from .correlation import rolling_correlation as _rolling_correlation
 from .crypto import (
+    CryptoSpot,
     fetch_binance_klines,
     fetch_coin_spots,
     fetch_funding_rates,
@@ -70,6 +78,7 @@ from .options_math import black_scholes, implied_volatility
 from .pa_scanner import scan_mtf_watchlist as _scan_mtf_watchlist
 from .pa_scanner import scan_price_action_watchlist as _scan_price_action_watchlist
 from .performance import performance_panel
+from .policy_rate import fetch_policy_rows, parse_month, pick_policy_rate
 from .portfolio import aggregate_portfolio_greeks as _aggregate_portfolio_greeks
 from .portfolio import calculate_portfolio_var as _calc_var
 from .portfolio import stress_test_portfolio as _stress_test
@@ -88,9 +97,11 @@ from .realized_vol import realized_vol_panel
 from .recipes import list_recipes, render_recipe
 from .series_catalog import (
     CPI_HEADLINE,
+    DAILY_RATE_SERIES,
     DIBS_YIELD_SERIES,
     EURTRY_SELLING,
     POLICY_RATE_SERIES,
+    TCMB_AVG_FUNDING_COST,
     USDTRY_SELLING,
     list_known_series,
 )
@@ -164,7 +175,13 @@ from .tv_tools import (
 from .tv_tools import (
     tv_health_check as _tv_health_check,
 )
-from .viop import fetch_daily_settlement, fetch_option_chain, fetch_term_structure
+from .viop import (
+    SNAPSHOT_DATE_BASIS,
+    OnlyCurrentSnapshotError,
+    fetch_daily_settlement,
+    fetch_option_chain,
+    fetch_term_structure,
+)
 from .vol_forecast import ewma_volatility, garch_forecast
 from .yield_fitter import (
     evaluate_curve_grid,
@@ -261,10 +278,10 @@ async def get_repo_curve(
 ) -> dict[str, Any]:
     """Turkish TL money-market / repo rate panel as of a date.
 
-    Returns the practical short-end of the TL curve: TCMB 1-week repo
-    (the policy rate), BIST TLREF (effective O/N TL benchmark), and BIST
-    overnight weighted-avg repo. Plus cross-spreads vs the policy rate —
-    the canonical funding-stress reads:
+    Returns the practical short-end of the TL curve: the TCMB policy rate
+    (monthly series), TCMB weighted average funding cost (AOFM), BIST TLREF
+    (effective O/N TL benchmark), and BIST overnight weighted-avg repo. Plus
+    cross-spreads vs the policy rate and vs AOFM:
 
     - tlref - policy:  positive = TL is more expensive than policy → tightening
     - bist_o/n - policy: same idea, broader collateral pool
@@ -283,19 +300,30 @@ async def get_repo_curve(
     end = date.fromisoformat(as_of) if as_of else date.today()
     start = end - timedelta(days=max(1, window_days))
 
-    series_codes = list(POLICY_RATE_SERIES.values())
     try:
-        observations = await client.get_series(series_codes, start=start, end=end)
+        observations = await client.get_series(
+            list(DAILY_RATE_SERIES.values()), start=start, end=end
+        )
     except EVDSError as e:
         return {"error": "evds_error", "detail": str(e)}
 
     series_map = _observations_to_series(observations)
+    policy_rows, fetch_warning = await fetch_policy_rows(client, start, end)
+    policy_rate = pick_policy_rate(policy_rows, end)
+    warnings = [w for w in (fetch_warning or policy_rate.warning,) if w]
 
     # tenor → (friendly_key, EVDS code)
     rows: list[dict[str, Any]] = []
     latest: dict[str, dict[str, Any] | None] = {}
     for friendly, code in POLICY_RATE_SERIES.items():
-        obs = _latest_non_null(series_map.get(code, []))
+        if friendly == "policy_rate_1w_repo":
+            obs = (
+                {"date": policy_rate.period, "value": policy_rate.value}
+                if policy_rate.value is not None
+                else None
+            )
+        else:
+            obs = _latest_non_null(series_map.get(code, []))
         latest[friendly] = obs
         rows.append(
             {
@@ -306,7 +334,9 @@ async def get_repo_curve(
             }
         )
 
-    policy = latest.get("policy_rate_1w_repo")
+    # A spread against a rate that has since been changed would be a wrong number.
+    policy = None if policy_rate.decision_missing else latest.get("policy_rate_1w_repo")
+    aofm = latest.get("tcmb_avg_funding_cost")
     tlref = latest.get("tlref_overnight")
     bist_repo = latest.get("bist_overnight_repo")
 
@@ -324,6 +354,14 @@ async def get_repo_curve(
             if _spread(bist_repo, policy) is not None
             else None
         ),
+        "tlref_minus_avg_funding_bps": (
+            _spread(tlref, aofm) * 100 if _spread(tlref, aofm) is not None else None
+        ),
+        "bist_overnight_minus_avg_funding_bps": (
+            _spread(bist_repo, aofm) * 100
+            if _spread(bist_repo, aofm) is not None
+            else None
+        ),
         "bist_overnight_minus_tlref_bps": (
             _spread(bist_repo, tlref) * 100
             if _spread(bist_repo, tlref) is not None
@@ -332,10 +370,11 @@ async def get_repo_curve(
     }
 
     return {
-        "source": "TCMB EVDS — TL money-market panel (policy, TLREF, BIST O/N repo)",
+        "source": "TCMB EVDS — TL money-market panel (policy, AOFM, TLREF, BIST O/N repo)",
         "requested_as_of": as_of or end.isoformat(),
         "panel": rows,
         "spreads_bps": spreads,
+        "warnings": warnings,
         "interpretation": (
             "Positive tlref_minus_policy_bps means TL O/N funding is "
             "trading above policy — typical sign of system-wide TL "
@@ -345,6 +384,10 @@ async def get_repo_curve(
             "unusual outside policy turning points."
         ),
         "notes": (
+            "policy_rate_1w_repo is the PPK decision, published monthly "
+            "(month-end value). tcmb_avg_funding_cost (AOFM, TP.APIFON4) is "
+            "what banks actually paid and is NOT the policy rate. *_minus_policy_bps is "
+            "null when a PPK decision is not in the monthly series yet. "
             "The classic 'corridor' (APIFON1 borrowing / APIFON2 lending) "
             "was retired by TCMB in 2024. This panel reports the current "
             "effective short-end. For a tenor-bucketed DİBS yield curve "
@@ -358,10 +401,11 @@ async def get_tcmb_policy_rates(
     end: str | None = None,
     client: EVDSClient | None = None,
 ) -> dict[str, Any]:
-    """Return TCMB policy rate and interest-rate corridor over a date window.
+    """TCMB policy rate and effective TL funding rates over a date window.
 
-    Returns the 1-week repo rate, overnight borrowing & lending and late
-    liquidity lending rate. Useful for charting the corridor history.
+    Returns the policy rate (monthly), and the business-day series TCMB
+    weighted average funding cost (AOFM), TLREF and BIST overnight repo.
+    The overnight corridor / late-liquidity rates are not included.
     """
     client = client or EVDSClient()
     end_date = date.fromisoformat(end) if end else date.today()
@@ -369,15 +413,21 @@ async def get_tcmb_policy_rates(
         date.fromisoformat(start) if start else end_date - timedelta(days=365)
     )
 
-    series_codes = list(POLICY_RATE_SERIES.values())
     try:
         observations = await client.get_series(
-            series_codes, start=start_date, end=end_date
+            list(DAILY_RATE_SERIES.values()), start=start_date, end=end_date
         )
     except EVDSError as e:
         return {"error": "evds_error", "detail": str(e)}
 
     series_map = _observations_to_series(observations)
+    policy_rows, fetch_warning = await fetch_policy_rows(client, start_date, end_date)
+    policy_rate = pick_policy_rate(policy_rows, end_date)
+    series_map[POLICY_RATE_SERIES["policy_rate_1w_repo"]] = [
+        r for r in policy_rows
+        if (ym := parse_month(r["date"])) is None
+        or ym >= (start_date.year, start_date.month)
+    ]
     # Re-key by friendly names
     friendly: dict[str, list[dict[str, Any]]] = {}
     for name, code in POLICY_RATE_SERIES.items():
@@ -386,16 +436,24 @@ async def get_tcmb_policy_rates(
     latest_snapshot = {
         name: _latest_non_null(rows) for name, rows in friendly.items()
     }
+    latest_snapshot["policy_rate_1w_repo"] = (
+        {"date": policy_rate.period, "value": policy_rate.value}
+        if policy_rate.value is not None
+        else None
+    )
 
     return {
-        "source": "TCMB EVDS — TP.APIFON family",
+        "source": "TCMB EVDS",
+        "series_codes": dict(POLICY_RATE_SERIES),
         "window": {"start": start_date.isoformat(), "end": end_date.isoformat()},
         "latest": latest_snapshot,
         "series": friendly,
+        "warnings": [w for w in (fetch_warning or policy_rate.warning,) if w],
         "notes": (
-            "1w_repo is the policy rate. Overnight borrowing/lending define "
-            "the symmetric corridor around it; late liquidity window applies "
-            "outside operating hours."
+            "policy_rate_1w_repo is the PPK decision: MONTHLY, month-end value. "
+            "tcmb_avg_funding_cost (AOFM, TP.APIFON4) is the average rate banks "
+            "actually paid TCMB — not the policy rate, and it can differ by "
+            "hundreds of bps. The overnight corridor is not included."
         ),
     }
 
@@ -478,6 +536,9 @@ async def get_kap_disclosures(
 
     return {
         "source": "KAP (Kamuyu Aydınlatma Platformu)",
+        "fetched_at": items.fetched_at,
+        "stale": items.stale,
+        **({"warning": items.warning} if items.warning else {}),
         "ticker_filter": ticker,
         "only_material": only_material,
         "count": len(items),
@@ -573,6 +634,8 @@ async def get_viop_settlement(
     prices, v0.3 will add a Takasbank-overnight pipeline.
 
     Args:
+        trade_date: leave empty. Only the current snapshot exists; any other
+             date returns error "only_current_snapshot".
         fmt: 'json' returns full JSON; 'compact' returns a CSV-style
              string that saves ~70% tokens for the full 480+ contract table.
     """
@@ -580,6 +643,8 @@ async def get_viop_settlement(
         rows = await fetch_daily_settlement(
             trade_date=trade_date, underlying_filter=underlying
         )
+    except OnlyCurrentSnapshotError as e:
+        return {"error": "only_current_snapshot", "detail": e.detail}
     except SourceError as e:
         if "endpoint discovery pending" in str(e):
             return wip_payload("viop", str(e))
@@ -587,7 +652,9 @@ async def get_viop_settlement(
 
     result: dict[str, Any] = {
         "source": "İş Yatırım — viop.aspx live contract snapshot",
-        "trade_date": rows[0].trade_date if rows else trade_date,
+        "trade_date": rows.trade_date,
+        "trade_date_basis": SNAPSHOT_DATE_BASIS,
+        "fetched_at": rows.fetched_at,
         "underlying_filter": underlying,
         "count": len(rows),
     }
@@ -659,6 +726,8 @@ async def get_viop_option_chain(
             expiry_month=expiry_month,
             as_of=as_of,
         )
+    except OnlyCurrentSnapshotError as e:
+        return {"error": "only_current_snapshot", "detail": e.detail}
     except SourceError as e:
         if "endpoint discovery pending" in str(e):
             return wip_payload("viop", str(e))
@@ -674,8 +743,6 @@ async def get_viop_option_chain(
     r = (risk_free_rate_pct or 0.0) / 100.0
     q = (dividend_yield_pct or 0.0) / 100.0
 
-    # Cosmetic trade_date — pick from any row
-    trade_date = rows[0].trade_date if rows else (as_of or date.today().isoformat())
     today = date.today()
 
     out_rows: list[dict[str, Any]] = []
@@ -785,7 +852,9 @@ async def get_viop_option_chain(
     return {
         "source": "İş Yatırım — viop.aspx (options filtered & paired with IV math)",
         "underlying": underlying,
-        "trade_date": trade_date,
+        "trade_date": rows.trade_date,
+        "trade_date_basis": SNAPSHOT_DATE_BASIS,
+        "fetched_at": rows.fetched_at,
         "spot_price": spot_price,
         "risk_free_rate_pct": risk_free_rate_pct,
         "count": len(out_rows),
@@ -810,6 +879,8 @@ async def get_viop_term_structure(
     """Futures-only term structure for one underlying, sorted by expiry."""
     try:
         rows = await fetch_term_structure(underlying=underlying, as_of=as_of)
+    except OnlyCurrentSnapshotError as e:
+        return {"error": "only_current_snapshot", "detail": e.detail}
     except SourceError as e:
         if "endpoint discovery pending" in str(e):
             return wip_payload("viop", str(e))
@@ -818,7 +889,9 @@ async def get_viop_term_structure(
     return {
         "source": "İş Yatırım — viop.aspx (futures only)",
         "underlying": underlying,
-        "as_of": rows[0].trade_date if rows else as_of,
+        "as_of": rows.trade_date,
+        "as_of_basis": SNAPSHOT_DATE_BASIS,
+        "fetched_at": rows.fetched_at,
         "count": len(rows),
         "term_structure": [
             {
@@ -968,12 +1041,18 @@ async def render_pine_recipe(
     individual fields (notably PPK dates, which we cannot infer from EVDS).
     """
     payload: dict[str, Any] = dict(data or {})
+    meta: dict[str, Any] = {}
 
     if auto_fetch and name == "tr_macro_backdrop":
         try:
             macro = await _fetch_macro_snapshot(client)
         except EVDSError as e:
             return {"error": "evds_error", "detail": str(e)}
+        meta = {
+            "macro_data_dates": macro.pop("DATA_DATES"),
+            "warnings": macro.pop("WARNINGS"),
+            "missing": [k for k in macro.pop("MISSING") if k not in payload],
+        }
         for k, v in macro.items():
             payload.setdefault(k, v)
 
@@ -987,6 +1066,7 @@ async def render_pine_recipe(
     return {
         "recipe": name,
         "pine_v6_source": body,
+        **meta,
         "next_step": (
             "Hand pine_v6_source to tradesdontlie/tradingview-mcp: "
             "call pine_new then pine_smart_compile."
@@ -1000,11 +1080,14 @@ async def _fetch_macro_snapshot(
     """Pull the macro values needed by tr_macro_backdrop from EVDS.
 
     Notes on series semantics:
-    - `TP.APIFON4` is the 1-week repo policy rate (the press headline).
+    - The policy rate is the monthly `TP.BISPOLFAIZ.TUR`; `TP.APIFON4` (AOFM)
+      is a different number and is not used here.
     - `TP.BISTTLREF.ORAN` is TLREF — the post-2024 effective overnight TL
       rate, used as the corridor proxy (legacy APIFON1/2 retired in 2024).
     - CPI is rebased to 2025=100 and published as an INDEX, not a YoY
-      change, so we compute YoY = (latest / value_12m_ago) - 1.
+      change, so we compute YoY = (latest / same month last year) - 1.
+    - A value that could not be read is None and listed in MISSING. It is
+      never 0.0: "%0 inflation" and "no data" are not the same thing.
     """
     client = client or EVDSClient()
     today = date.today()
@@ -1012,45 +1095,67 @@ async def _fetch_macro_snapshot(
     rate_start = today - timedelta(days=60)
     cpi_start = today - timedelta(days=400)
 
-    rate_codes = list(POLICY_RATE_SERIES.values())
-    rate_obs = await client.get_series(rate_codes, start=rate_start, end=today)
+    rate_obs = await client.get_series(
+        list(DAILY_RATE_SERIES.values()), start=rate_start, end=today
+    )
+    policy_rows, fetch_warning = await fetch_policy_rows(client, rate_start, today)
+    policy_rate = pick_policy_rate(policy_rows, today)
     cpi_obs = await client.get_series([CPI_HEADLINE], start=cpi_start, end=today)
 
     by_code: dict[str, list[EVDSObservation]] = {}
     for o in [*rate_obs, *cpi_obs]:
         by_code.setdefault(o.series_code, []).append(o)
 
-    def _latest(code: str) -> float | None:
-        for o in reversed(by_code.get(code, [])):
-            if o.value is not None:
-                return o.value
-        return None
+    def _latest(code: str) -> EVDSObservation | None:
+        return next((o for o in reversed(by_code.get(code, [])) if o.value is not None), None)
 
-    def _value_n_months_ago(code: str, months: int) -> float | None:
-        non_null = [o for o in by_code.get(code, []) if o.value is not None]
-        if len(non_null) <= months:
-            return None
-        # Series is monthly; the value `months` rows before the latest is
-        # the YoY comparison point.
-        return non_null[-(months + 1)].value
+    tlref = _latest(DAILY_RATE_SERIES["tlref_overnight"])
+    bist_repo = _latest(DAILY_RATE_SERIES["bist_overnight_repo"])
 
     cpi_now = _latest(CPI_HEADLINE)
-    cpi_12m = _value_n_months_ago(CPI_HEADLINE, 12)
-    cpi_yoy_pct = (
-        (cpi_now / cpi_12m - 1.0) * 100.0
-        if cpi_now is not None and cpi_12m
-        else 0.0
-    )
+    cpi_yoy_pct: float | None = None
+    now_month = parse_month(cpi_now.date) if cpi_now else None
+    if cpi_now and now_month:
+        year_ago = next(
+            (
+                o.value
+                for o in by_code[CPI_HEADLINE]
+                if parse_month(o.date) == (now_month[0] - 1, now_month[1])
+            ),
+            None,
+        )
+        if year_ago:
+            cpi_yoy_pct = (cpi_now.value / year_ago - 1.0) * 100.0
 
-    return {
-        "POLICY_RATE_PCT": _latest(POLICY_RATE_SERIES["policy_rate_1w_repo"]) or 0.0,
+    values: dict[str, float | None] = {
+        "POLICY_RATE_PCT": policy_rate.value,
         # The corridor concept was retired in 2024; we report TLREF + BIST
         # overnight repo as the practical "effective overnight" pair.
-        "O_NIGHT_LENDING": _latest(POLICY_RATE_SERIES["tlref_overnight"]) or 0.0,
-        "O_NIGHT_BORROWING": _latest(POLICY_RATE_SERIES["bist_overnight_repo"]) or 0.0,
+        "O_NIGHT_LENDING": tlref.value if tlref else None,
+        "O_NIGHT_BORROWING": bist_repo.value if bist_repo else None,
         "CPI_YOY_PCT": cpi_yoy_pct,
+    }
+    data_dates = {
+        "POLICY_RATE_PCT": policy_rate.period,
+        "O_NIGHT_LENDING": tlref.date if tlref else None,
+        "O_NIGHT_BORROWING": bist_repo.date if bist_repo else None,
+        "CPI_YOY_PCT": cpi_now.date if cpi_yoy_pct is not None else None,
+    }
+    missing = [k for k, v in values.items() if v is None]
+    warnings = [w for w in (fetch_warning or policy_rate.warning,) if w]
+    if missing:
+        warnings.append("EVDS'den alınamayan değerler boş bırakıldı: " + ", ".join(missing))
+    return {
+        **values,
         "PPK_DATES_JSON": [],  # caller injects if known
-        "AS_OF_DATE": today.isoformat(),
+        # Date of the data on the chart, not the day the chart was drawn.
+        "AS_OF_DATE": data_dates["O_NIGHT_LENDING"]
+        or data_dates["O_NIGHT_BORROWING"]
+        or data_dates["POLICY_RATE_PCT"]
+        or "veri yok",
+        "DATA_DATES": data_dates,
+        "MISSING": missing,
+        "WARNINGS": warnings,
     }
 
 
@@ -1435,26 +1540,35 @@ def get_economic_calendar(
 
     Currently surfaces:
         - TCMB PPK (MPC) announcement dates — high importance
-        - TÜİK TÜFE (CPI) release dates — 3rd business day each month
-        - TÜİK Yİ-ÜFE (PPI) release dates — same publication day
+        - TÜİK TÜFE (CPI) release dates — ESTIMATED (3rd weekday rule)
+        - TÜİK Yİ-ÜFE (PPI) release dates — ESTIMATED, same day
 
     Args:
         since: YYYY-MM-DD (default: today - 7 days).
         until: YYYY-MM-DD (default: today + 90 days).
         categories: optional filter — ['monetary_policy', 'inflation', ...].
     """
-    today = date.today()
+    today = today_istanbul()
     s = date.fromisoformat(since) if since else today - timedelta(days=7)
     u = date.fromisoformat(until) if until else today + timedelta(days=90)
     if s > u:
         return {"error": "bad_window", "detail": "since must be <= until"}
 
     events = _build_calendar(s, u, categories=categories)
+    first_mpc, last_mpc = mpc_coverage()
     return {
         "source": (
-            "bist-trader-mcp — static TCMB MPC schedule + TÜİK release pattern. "
-            "MPC dates require yearly updating in calendar_data.py."
+            "bist-trader-mcp — PPK: hand-typed static list from TCMB's published "
+            "calendar; TÜİK: estimated by rule."
         ),
+        "mpc_calendar": {
+            "type": "static_list",
+            "last_verified": MPC_LAST_VERIFIED,
+            "source_urls": list(MPC_SOURCE_URLS),
+            "first_date": first_mpc.isoformat(),
+            "last_date": last_mpc.isoformat(),
+        },
+        "warnings": _calendar_warnings(s, u, today, categories),
         "window": {"since": s.isoformat(), "until": u.isoformat()},
         "categories_filter": categories,
         "count": len(events),
@@ -1465,12 +1579,15 @@ def get_economic_calendar(
                 "category": e.category,
                 "importance": e.importance,
                 "notes": e.notes,
+                "date_is_estimate": e.date_is_estimate,
             }
             for e in events
         ],
         "notes": (
-            "TCMB MPC dates are authoritative until the year ends; TÜİK "
-            "publish-day rule (3rd business day) has held since 2010. "
+            f"PPK dates are a static list last checked against tcmb.gov.tr on "
+            f"{MPC_LAST_VERIFIED}; TCMB can move or add meetings after that. TÜİK "
+            "CPI/PPI dates are estimates (3rd weekday of the month, holidays "
+            "ignored) and can be off by a day or more — confirm on TÜİK's calendar. "
             "GSYH (GDP), işsizlik (unemployment), and external balance "
             "release dates can be added when needed."
         ),
@@ -1486,9 +1603,12 @@ _FX_SPOT_SERIES: dict[str, str] = {
 }
 
 
+_ASSUMED_FOREIGN_RATE_PCT = 4.5
+
+
 async def get_fx_forward_curve(
     pair: str = "USDTRY",
-    foreign_rate_pct: float = 4.5,
+    foreign_rate_pct: float | None = None,
     spot: float | None = None,
     domestic_rate_pct: float | None = None,
     tenors: list[str] | None = None,
@@ -1497,17 +1617,17 @@ async def get_fx_forward_curve(
     """CIP-implied FX forward curve for USDTRY or EURTRY.
 
     If `spot` is not provided, the latest TCMB selling rate is fetched
-    from EVDS. If `domestic_rate_pct` is not provided, the current TCMB
-    1-week repo policy rate is used as the TL leg. The foreign leg must
-    be supplied by the caller (we don't have a Fed-funds / ECB feed) —
-    pass a sensible level (e.g. SOFR or EURIBOR closing) for the
-    tenor of interest.
+    from EVDS. If `domestic_rate_pct` is not provided, TCMB's weighted
+    average funding cost (AOFM, daily) is used as the TL leg — not the
+    policy rate. The foreign leg should be supplied by the caller (we don't
+    have a Fed-funds / ECB feed) — e.g. SOFR or EURIBOR for the tenor of
+    interest. Without it 4.5% is ASSUMED and the output says so.
 
     Args:
         pair: "USDTRY" or "EURTRY".
-        foreign_rate_pct: USD or EUR rate in percent.
+        foreign_rate_pct: USD or EUR simple annual rate in percent.
         spot: override spot. If None, pulled from EVDS.
-        domestic_rate_pct: override TL rate. If None, TCMB 1w policy used.
+        domestic_rate_pct: override TL rate. If None, TCMB AOFM used.
         tenors: list of tenor strings (e.g. ["1W","1M","3M","6M","1Y"]).
     """
     pair_norm = pair.upper().strip()
@@ -1517,6 +1637,16 @@ async def get_fx_forward_curve(
             "detail": f"pair must be one of {sorted(_FX_SPOT_SERIES)}",
         }
 
+    warnings: list[str] = []
+    foreign_assumed = foreign_rate_pct is None
+    if foreign_rate_pct is None:
+        foreign_rate_pct = _ASSUMED_FOREIGN_RATE_PCT
+        warnings.append(
+            f"foreign_rate_pct verilmedi; {pair_norm[:3]} faizi için "
+            f"%{_ASSUMED_FOREIGN_RATE_PCT} VARSAYILDI. Güncel bir oran değildir."
+        )
+    domestic_source = "caller"
+
     client = client or EVDSClient()
     today = date.today()
     fetch_window_start = today - timedelta(days=14)
@@ -1525,7 +1655,7 @@ async def get_fx_forward_curve(
     if spot is None:
         series_needed.append(_FX_SPOT_SERIES[pair_norm])
     if domestic_rate_pct is None:
-        series_needed.append(POLICY_RATE_SERIES["policy_rate_1w_repo"])
+        series_needed.append(TCMB_AVG_FUNDING_COST)
 
     if series_needed:
         try:
@@ -1542,15 +1672,14 @@ async def get_fx_forward_curve(
                 }
             spot = float(latest["value"])
         if domestic_rate_pct is None:
-            latest = _latest_non_null(
-                series_map.get(POLICY_RATE_SERIES["policy_rate_1w_repo"], [])
-            )
+            latest = _latest_non_null(series_map.get(TCMB_AVG_FUNDING_COST, []))
             if not latest or latest["value"] is None:
                 return {
                     "error": "domestic_rate_unavailable",
-                    "detail": "EVDS returned no value for TCMB 1w repo in the last 14 days",
+                    "detail": "EVDS returned no TCMB funding cost (AOFM) value in the last 14 days",
                 }
             domestic_rate_pct = float(latest["value"])
+            domestic_source = f"TCMB AOFM {TCMB_AVG_FUNDING_COST} ({latest['date']})"
 
     try:
         points = _fx_forward_curve(
@@ -1564,13 +1693,16 @@ async def get_fx_forward_curve(
 
     return {
         "source": (
-            "TCMB EVDS (spot + TL policy rate) + caller-supplied foreign rate. "
+            "TCMB EVDS (spot + TL funding rate) + foreign rate leg. "
             "Forwards computed via covered interest-rate parity."
         ),
         "pair": pair_norm,
         "spot": spot,
         "domestic_rate_pct": domestic_rate_pct,
+        "domestic_rate_source": domestic_source,
         "foreign_rate_pct": foreign_rate_pct,
+        "foreign_rate_assumed": foreign_assumed,
+        "warnings": warnings,
         "implied_diff_pct": (domestic_rate_pct or 0.0) - foreign_rate_pct,
         "curve": [
             {
@@ -1582,7 +1714,8 @@ async def get_fx_forward_curve(
             for p in points
         ],
         "notes": (
-            "Continuous compounding. Pip factor = 10,000 for 4-decimal "
+            "Rates are simple annual (days/365); F = S*(1+r_dom*T)/(1+r_for*T) up to "
+            "1 year, annual compounding beyond. Pip factor = 10,000 for 4-decimal "
             "TRY quotes. The Turkish onshore forward market is illiquid "
             "for non-bank participants; offshore NDF pricing typically "
             "tracks CIP-implied + a credit/regulatory premium that has "
@@ -1678,9 +1811,18 @@ async def get_bist_snapshot(
     except SourceError as e:
         return {"error": "snapshot_error", "detail": str(e)}
 
+    failed = {s.ticker: s.error for s in snapshots if s.error}
+    if len(failed) == len(snapshots):
+        return {
+            "error": "snapshot_error",
+            "detail": "Hiçbir sembol için fiyat alınamadı.",
+            "errors": failed,
+        }
+
     return {
         "source": "Yahoo Finance (15-min delayed intraday)",
         "count": len(snapshots),
+        "errors": failed,
         "snapshots": [
             {
                 "ticker": s.ticker,
@@ -1695,6 +1837,7 @@ async def get_bist_snapshot(
                 "market_state": s.market_state,
                 "currency": s.currency,
                 "as_of": s.as_of,
+                **({"error": s.error} if s.error else {}),
             }
             for s in snapshots
         ],
@@ -1721,9 +1864,18 @@ async def get_market_summary() -> dict[str, Any]:
     except SourceError as e:
         return {"error": "summary_error", "detail": str(e)}
 
+    failed = {alias: snap.error for alias, snap in summary.items() if snap.error}
+    if len(failed) == len(summary):
+        return {
+            "error": "summary_error",
+            "detail": "Hiçbir piyasa verisi alınamadı.",
+            "errors": failed,
+        }
+
     result: dict[str, Any] = {
         "source": "Yahoo Finance (15-min delayed)",
         "categories": {},
+        "errors": failed,
     }
 
     indices = {}
@@ -1739,6 +1891,8 @@ async def get_market_summary() -> dict[str, Any]:
             "day_high": snap.day_high,
             "day_low": snap.day_low,
             "market_state": snap.market_state,
+            "as_of": snap.as_of,
+            **({"error": snap.error} if snap.error else {}),
         }
         if alias in ("XU100", "XU030", "XBANK"):
             indices[alias] = entry
@@ -1761,8 +1915,8 @@ async def get_market_summary() -> dict[str, Any]:
     usdtry = summary.get("USDTRY")
     headline_parts = []
     if xu100 and xu100.last_price:
-        sign = "+" if (xu100.change_pct or 0) >= 0 else ""
-        headline_parts.append(f"XU100: {xu100.last_price:,.0f} ({sign}{xu100.change_pct:.2f}%)")
+        chg = f" ({xu100.change_pct:+.2f}%)" if xu100.change_pct is not None else ""
+        headline_parts.append(f"XU100: {xu100.last_price:,.0f}{chg}")
     if usdtry and usdtry.last_price:
         headline_parts.append(f"$/TL: {usdtry.last_price:.4f}")
     if headline_parts:
@@ -1820,6 +1974,8 @@ async def get_viop_iv_surface(
     )
     surface["source"] = "bist-trader-mcp — iv_surface.build_iv_surface"
     surface["underlying"] = underlying.upper()
+    surface["trade_date"] = chain.trade_date
+    surface["fetched_at"] = chain.fetched_at
     return surface
 
 
@@ -2001,6 +2157,16 @@ def _evds_key_present() -> bool:
 # -----------------------------------------------------------------------------
 # Crypto — CoinGecko spot + Binance klines / funding / OI (v0.4)
 # -----------------------------------------------------------------------------
+_SPOT_MONEY_FIELDS = ("price", "market_cap", "volume_24h", "high_24h", "low_24h", "ath")
+
+
+def _spot_payload(spot: CryptoSpot, vs_currency: str) -> dict[str, Any]:
+    out = dict(spot.__dict__)
+    if vs_currency.strip().lower() == "usd":
+        out.update({f"{name}_usd": out[name] for name in _SPOT_MONEY_FIELDS})
+    return out
+
+
 async def get_crypto_spots(
     coin_ids: list[str],
     vs_currency: str = "usd",
@@ -2008,7 +2174,9 @@ async def get_crypto_spots(
     """Spot snapshots for a list of CoinGecko coin slugs.
 
     Examples: ["bitcoin", "ethereum", "solana", "binancecoin"].
-    Returns price, market cap, 24h volume, 24h and 7d % changes, ATH.
+    Returns price, market cap, 24h volume, 24h and 7d % changes, ATH, all in
+    `vs_currency`. The old `*_usd` names are deprecated and only present when
+    vs_currency is "usd".
     """
     try:
         spots = await fetch_coin_spots(coin_ids=coin_ids or [],
@@ -2018,7 +2186,7 @@ async def get_crypto_spots(
     return {
         "source": "CoinGecko",
         "vs_currency": vs_currency,
-        "coins": [s.__dict__ for s in spots],
+        "coins": [_spot_payload(s, vs_currency) for s in spots],
     }
 
 
@@ -2160,9 +2328,12 @@ async def get_global_pulse(
     except SourceError as e:
         return {"error": "global_pulse_error", "detail": str(e)}
 
+    failed: dict[str, str] = {}
+
     out: dict[str, Any] = {
         "source": "Yahoo Finance (delayed)",
         "categories": {},
+        "errors": failed,
     }
     for cat, bucket in pulse.items():
         rendered = {}
@@ -2175,8 +2346,19 @@ async def get_global_pulse(
                 "day_low": snap.day_low,
                 "currency": snap.currency,
                 "market_state": snap.market_state,
+                "as_of": snap.as_of,
+                **({"error": snap.error} if snap.error else {}),
             }
+            if snap.error:
+                failed[alias] = snap.error
         out["categories"][cat] = rendered
+    total = sum(len(b) for b in pulse.values())
+    if total and len(failed) == total:
+        return {
+            "error": "global_pulse_error",
+            "detail": "Hiçbir küresel piyasa verisi alınamadı.",
+            "errors": failed,
+        }
     return out
 
 
