@@ -6,9 +6,11 @@ Detaylı analiz kuralları: [ANALYSIS_PIPELINE.md](ANALYSIS_PIPELINE.md) · Perf
 
 ## Önkoşul
 
-1. TradingView Desktop — CDP port `9222` (`scripts/launch_tv_debug.bat` veya `tradingview-mcp`)
+1. TradingView Desktop — CDP port `9222` (`scripts/launch_tv_debug.bat` veya elinizdeki yerel `tradingview-mcp` kopyası)
 2. Cursor MCP: `bist-trader` + `TRADINGVIEW_MCP_PATH`
 3. (Opsiyonel) `TCMB_EVDS_API_KEY` — makro overlay
+
+> **Not:** `tradesdontlie/tradingview-mcp` kaynak deposu 2026-12-29 itibarıyla eski adresinde artık mevcut değildir. Bu nedenle grafik çizimi yalnızca elinizde zaten bulunan yerel bir `tradingview-mcp` kopyası ile çalışır; tüm veri araçları onsuz çalışır.
 
 ## Tek komut
 

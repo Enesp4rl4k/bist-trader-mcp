@@ -2,8 +2,6 @@
 
 <!-- mcp-name: io.github.Enesp4rl4k/bist-trader-mcp -->
 
-[![Verified on MseeP](https://mseep.ai/badge.svg)](https://mseep.ai/app/219ae973-af4d-490e-a059-e8ac4f20c7bf)
-
 [![pytest](https://github.com/Enesp4rl4k/bist-trader-mcp/actions/workflows/pytest.yml/badge.svg)](https://github.com/Enesp4rl4k/bist-trader-mcp/actions/workflows/pytest.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/Enesp4rl4k/bist-trader-mcp/blob/main/LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
@@ -94,7 +92,7 @@ This is a research tool. **Nothing it returns is investment advice** (*yatırım
 |---|---|
 | TCMB rates, repo, FX forward | Free EVDS key from <https://evds3.tcmb.gov.tr/>, set as `"env": { "TCMB_EVDS_API_KEY": "..." }` |
 | ETH gas | Free `ETHERSCAN_API_KEY` |
-| Chart drawing | TradingView Desktop + `tradingview-mcp` (below) |
+| Chart drawing | TradingView Desktop + an existing local copy of `tradingview-mcp` (the upstream `tradesdontlie/tradingview-mcp` repository is no longer available at that address as of 2026-12-29; all data tools work without it — see below) |
 
 
 ## Trade assistant (optional)
@@ -130,6 +128,8 @@ Each demo chart shows **three layers** (PA is the sizing engine; Elliott is the 
 Regenerate after `launch_tv_debug.bat`: `python scripts/capture_linkedin_screenshots.py` — see [`docs/images/README.md`](https://github.com/Enesp4rl4k/bist-trader-mcp/blob/main/docs/images/README.md).
 
 ## Trade assistant with TradingView (optional)
+
+> **Note:** The upstream `tradesdontlie/tradingview-mcp` repository is no longer available at that address as of 2026-12-29. Chart drawing therefore requires a local copy of `tradingview-mcp` that you already have (pointed to via `TRADINGVIEW_MCP_PATH`). All data tools work without it.
 
 ```powershell
 # 1) TradingView Desktop — CDP port 9222
@@ -351,7 +351,7 @@ If browser extras are not installed, the tools will return a **structured WIP pa
 
 ## Composition — single MCP (recommended)
 
-`tradingview-mcp` runs in the background as a **Node CLI**, not as a separate MCP. Only `bist-trader` is required in Cursor — see [Quick start](#trade-assistant-with-tradingview-optional) and [`docs/COMPOSITION_SETUP.md`](https://github.com/Enesp4rl4k/bist-trader-mcp/blob/main/docs/COMPOSITION_SETUP.md).
+`tradingview-mcp` runs in the background as a **Node CLI**, not as a separate MCP. The upstream `tradesdontlie/tradingview-mcp` repository is no longer available at that address as of 2026-12-29, so chart drawing requires a local copy you already have; all data tools work without it. Only `bist-trader` is required in Cursor — see [Quick start](#trade-assistant-with-tradingview-optional) and [`docs/COMPOSITION_SETUP.md`](https://github.com/Enesp4rl4k/bist-trader-mcp/blob/main/docs/COMPOSITION_SETUP.md).
 
 Example natural language workflow for Claude:
 
