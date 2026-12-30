@@ -65,14 +65,11 @@ Restart Claude Desktop. Ask:
 Claude should:
 1. Call `render_pine_recipe(name="tr_macro_backdrop", auto_fetch=true)`
 2. Receive Pine v6 source with live numbers embedded
-3. Either hand it to [`tradesdontlie/tradingview-mcp`](https://github.com/tradesdontlie/tradingview-mcp) for direct injection into your TradingView Desktop, or quote it back for manual paste.
+3. Either quote it back for manual paste into TradingView, or — if you already have a local copy of `tradingview-mcp` (the upstream `tradesdontlie/tradingview-mcp` repository is no longer available at that address as of 2026-12-29) — hand it to that local copy for direct injection into TradingView Desktop. All data tools work without it.
 
-## 6. Companion — TradingView control
+## 6. Optional — TradingView control
 
-For full TR-data → TradingView pipeline, also install
-[`tradesdontlie/tradingview-mcp`](https://github.com/tradesdontlie/tradingview-mcp).
-Two MCPs combined: BIST Trader fetches/computes TR data → tradesdontlie
-controls your TradingView Desktop via Chrome DevTools Protocol.
+The upstream `tradesdontlie/tradingview-mcp` repository is no longer available at that address as of 2026-12-29. Chart drawing and TradingView Desktop control via Chrome DevTools Protocol therefore require a local copy of `tradingview-mcp` that you already have. All data tools work without it.
 
 ## Known status (v0.1.0)
 

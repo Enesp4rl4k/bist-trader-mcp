@@ -8,6 +8,8 @@
 
 Regenerate (TradingView CDP on `:9222`):
 
+> **Note:** The upstream `tradesdontlie/tradingview-mcp` repository is no longer available at that address as of 2026-12-29. Chart drawing and screenshot regeneration therefore require a local copy of `tradingview-mcp` that you already have; all data tools work without it.
+
 ```powershell
 & "$env:USERPROFILE\Downloads\tradingview-mcp\scripts\launch_tv_debug.bat"
 cd $env:USERPROFILE\Downloads\bist-trader-mcp
