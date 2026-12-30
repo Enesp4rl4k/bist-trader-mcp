@@ -2,12 +2,14 @@
 
 Bu doküman **tek MCP** (`bist-trader`) ile Claude/Cursor akışını anlatır. TR finans datası + price-action plan + TradingView çizimi aynı sunucuda; arka planda `tradingview-mcp` Node CLI olarak çalışır (`TRADINGVIEW_MCP_PATH`).
 
+> **Not:** `tradesdontlie/tradingview-mcp` kaynak deposu 2026-12-29 itibarıyla söz konusu adreste artık mevcut değildir. Bu nedenle grafik çizimi yalnızca elinizde zaten bulunan yerel bir `tradingview-mcp` kopyası ile çalışır; tüm veri araçları onsuz çalışır.
+
 ## Yapıldı ✅ (otomatik kuruldu)
 
 - ✅ Node.js 24.14 + npm 11.11 (zaten kuruluydu)
 - ✅ `bist-trader-mcp` kurulu — `%USERPROFILE%\Downloads\bist-trader-mcp\`
-- ✅ `tradesdontlie/tradingview-mcp` klonlandı — `%USERPROFILE%\Downloads\tradingview-mcp\`
-- ✅ npm install complete (tradingview-mcp CLI)
+- ⚠️ Yerel `tradingview-mcp` kopyası — `%USERPROFILE%\Downloads\tradingview-mcp\` (kaynak `tradesdontlie/tradingview-mcp` deposu 2026-12-29 itibarıyla eski adresinde artık mevcut değildir; grafik çizimi için elinizde zaten bulunan yerel bir kopya gerekir, tüm veri araçları onsuz çalışır)
+- ✅ npm install complete (yerel `tradingview-mcp` CLI kopyası için)
 - ✅ Cursor `.cursor/mcp.json` — yalnızca `bist-trader` (+ `TRADINGVIEW_MCP_PATH`)
 - ✅ `tv_*` proxy araçları + `run_trade_assistant` bist-trader içinde kayıtlı
 
@@ -15,7 +17,7 @@ Bu doküman **tek MCP** (`bist-trader`) ile Claude/Cursor akışını anlatır. 
 
 ### 1. TradingView Desktop kur ve giriş yap
 
-tradesdontlie/tradingview-mcp **TradingView Desktop app**'ı kontrol ediyor (web TV değil). Resmi indirme:
+Yerel `tradingview-mcp` kopyası **TradingView Desktop app**'ı kontrol ediyor (web TV değil; kaynak `tradesdontlie/tradingview-mcp` deposu 2026-12-29 itibarıyla eski adresinde artık mevcut olmadığından grafik çizimi için elinizde mevcut yerel kopya gerekir, tüm veri araçları onsuz çalışır). Resmi indirme:
 
 > https://www.tradingview.com/desktop/
 

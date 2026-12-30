@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import ast
+import json
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
-from mcp.types import ListToolsRequest
+from mcp.types import CallToolRequest, CallToolRequestParams, ListToolsRequest
 
 from bist_trader_mcp import (
+    __version__,
     bist_sectors,
     bist_snapshot,
     global_markets,
@@ -101,3 +108,69 @@ def test_summaries_avoid_advice_wording():
         {"available": True, "fair_value_per_share": 120}, None, 100.0, 0.2, "undervalued", 0.1
     )
     assert "model değerinin altında" in value and "ucuz" not in value
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+async def _listed_names() -> set[str]:
+    result = await server.server.request_handlers[ListToolsRequest](
+        ListToolsRequest(method="tools/list")
+    )
+    return {t.name for t in result.root.tools}
+
+
+def test_versions_match():
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert f'\nversion = "{__version__}"\n' in pyproject
+    assert f"## [{__version__}]" in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("toolset", ["all", "core"])
+def test_stdio_initialize_and_tools_list(monkeypatch, toolset):
+    monkeypatch.setenv("BIST_MCP_TOOLSET", toolset)
+    out = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "stdio_smoke.py"),
+         sys.executable, "-m", "bist_trader_mcp"],
+        capture_output=True, text=True, timeout=90, check=True,
+    ).stdout
+    expected = len(server.CORE_TOOLS if toolset == "core" else server.TOOL_REGISTRY)
+    assert f"version={__version__} tools={expected} " in out
+
+
+async def test_toolset_defaults_to_all(monkeypatch):
+    monkeypatch.delenv("BIST_MCP_TOOLSET", raising=False)
+    assert await _listed_names() == set(server.TOOL_REGISTRY)
+    monkeypatch.setenv("BIST_MCP_TOOLSET", "typo")
+    assert await _listed_names() == set(server.TOOL_REGISTRY)
+
+
+async def test_core_toolset_lists_and_allows_only_core(monkeypatch):
+    monkeypatch.setenv("BIST_MCP_TOOLSET", "core")
+    assert server.CORE_TOOLS <= set(server.TOOL_REGISTRY)
+    assert await _listed_names() == server.CORE_TOOLS
+
+    result = await server.server.request_handlers[CallToolRequest](
+        CallToolRequest(
+            method="tools/call",
+            params=CallToolRequestParams(name="get_kap_disclosures", arguments={}),
+        )
+    )
+    assert json.loads(result.root.content[0].text)["error"] == "tool_not_enabled"
+
+
+def test_core_data_modules_need_no_key_or_browser():
+    """Follow package imports from the core tools' data modules."""
+    pkg = ROOT / "src" / "bist_trader_mcp"
+    todo = ["bist_eod", "bist_snapshot", "global_fx", "crypto", "deribit",
+            "fear_greed", "news", "viop", "mkk"]
+    seen: set[str] = set()
+    while todo:
+        name = todo.pop()
+        if name in seen or not (pkg / f"{name}.py").exists():
+            continue
+        seen.add(name)
+        for node in ast.walk(ast.parse((pkg / f"{name}.py").read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom) and node.level == 1:
+                todo += [node.module] if node.module else [a.name for a in node.names]
+    assert not seen & {"_browser", "evds", "kap", "takasbank", "onchain", "tv_bridge"}

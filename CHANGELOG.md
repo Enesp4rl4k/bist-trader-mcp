@@ -22,7 +22,16 @@
 - `get_crypto_spots` money fields are `price`, `market_cap`, …; the `*_usd` names remain only for `vs_currency="usd"`.
 - `get_fx_forward_curve` still uses AOFM as the default TL rate, now labelled as such.
 
-## [0.4.0] — 2026-06-03
+## [0.4.0] — unreleased
+
+First version meant for PyPI (the last tagged release is v0.3.0).
+
+### Packaging and first run
+
+- `BIST_MCP_TOOLSET=core` lists 15 data tools that need no API key or browser (default stays `all`)
+- `__version__`, the server's reported version and the User-Agent now match the package version
+- `mcp` pinned below 2 so a clean install starts; setup steps for Claude Desktop, Claude Code and Cursor
+- Source distribution limited to source, tests, README, changelog and license
 
 ### Added
 
